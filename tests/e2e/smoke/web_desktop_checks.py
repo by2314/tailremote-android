@@ -7,7 +7,6 @@ from typing import Any
 
 from .web_harness import close_cdp_target, open_cdp_target
 
-
 def run_match_screen_orientation_check(
     cdp: Any,
     base_url: str,
@@ -142,7 +141,6 @@ def run_match_screen_orientation_check(
         status_state.update(prev_status)
         close_cdp_target(cdp, target_id, sid, clear_touch=True)
 
-
 def run_desktop_actual_scaling_check(
     cdp: Any,
     base_url: str,
@@ -259,7 +257,6 @@ def run_desktop_actual_scaling_check(
         status_state.update(prev_status)
         close_cdp_target(cdp, target_id, sid)
 
-
 DIRECT_TOUCH_INIT_SCRIPT = """(() => {
   window.__directInputEvents = [];
   window.__directInputOpen = false;
@@ -309,7 +306,6 @@ DIRECT_TOUCH_INIT_SCRIPT = """(() => {
     return origCreateDC.call(this, label, opts);
   };
 })()"""
-
 
 def run_direct_touch_thumb_zoom_and_bounce_check(
     cdp: Any,
@@ -600,7 +596,6 @@ def run_direct_touch_thumb_zoom_and_bounce_check(
     if cdp.evaluate("window.__directInputEvents", sid):
         raise RuntimeError(f"Letterbox thumb zoom emitted remote clicks: {cdp.evaluate('window.__directInputEvents', sid)!r}")
 
-
 def run_windows_virtual_match_screen_check(
     cdp: Any,
     base_url: str,
@@ -755,7 +750,6 @@ def run_windows_virtual_match_screen_check(
         status_state.clear()
         status_state.update(prev_status)
         win_modes[:] = prev_modes
-
 
 def run_desktop_and_orientation_checks(
     cdp: Any,

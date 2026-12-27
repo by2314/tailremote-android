@@ -7,9 +7,7 @@ import time
 from .cdp import CDPClient
 from .web_harness import Diagnostics, open_cdp_target
 
-
 _NO_WEBRTC_TITLE = "This browser cannot show the remote desktop. Try another browser."
-
 
 def _run_missing_webrtc_case(ws_url: str, url: str, offer_requests: list, stub_js: str, label: str) -> None:
     cdp = CDPClient(ws_url, timeout=15, handshake_timeout=15)
@@ -126,16 +124,13 @@ def _run_missing_webrtc_case(ws_url: str, url: str, offer_requests: list, stub_j
             pass
         cdp.close()
 
-
 def run_missing_webrtc_check(ws_url: str, url: str, offer_requests: list) -> None:
     _run_missing_webrtc_case(ws_url, url, offer_requests, "delete window.RTCPeerConnection;", "deleted")
     _run_missing_webrtc_case(ws_url, url, offer_requests, "window.RTCPeerConnection = {};", "non-callable")
 
-
 def _max_h264_level(sdp: str) -> int:
     levels = [int(m.group(1), 16) for m in re.finditer(r"profile-level-id=(?:42e0|4d00|4d40|640c|6400)([0-9a-f]{2})\b", sdp, re.I)]
     return max(levels, default=0)
-
 
 def _check_rendered_colors(cdp, session, url):
     script = cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
@@ -188,7 +183,6 @@ def _check_rendered_colors(cdp, session, url):
             return
         time.sleep(0.05)
     raise RuntimeError("No decoded WebRTC color bars on the viewer video")
-
 
 def _check_hdr_offers(cdp, session, url, status, offers):
     display = {**status["displays"][0], "id": "hdr-test", "hdr": True}
@@ -277,7 +271,6 @@ def _check_hdr_offers(cdp, session, url, status, offers):
     display["hdr"] = False
     cdp.evaluate("document.getElementById('displayButton').click()", session)
     expect_offer(False)
-
 
 def run_data_saver_offer_check(
     ws_url: str,
@@ -376,7 +369,6 @@ def run_data_saver_offer_check(
         except Exception:
             pass
         cdp.close()
-
 
 def run_unavailable_storage_check(
     ws_url: str, url: str, status_state: dict, offer_requests: list

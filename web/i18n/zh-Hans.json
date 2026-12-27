@@ -101,7 +101,7 @@
   "panel.swapCtrlCmd": "互换 Ctrl / Cmd",
   "panel.relayFixAction": "复制 AI 排错指令",
   "panel.relayFixCopied": "已复制",
-  "panel.relayFixPrompt": "请阅读 https://tailremote.com/SKILL.md，诊断为什么 {host} 上的 TailRemote 正通过 {path}{detail} 中继连接，并帮我切换为 P2P 直连。",
+  "panel.relayFixPrompt": "请阅读 ，诊断为什么 {host} 上的 TailRemote 正通过 {path}{detail} 中继连接，并帮我切换为 P2P 直连。",
   "mode.retina": "Retina",
   "mode.retinaAria": "Retina 缩放",
   "mode.retinaNote": "macOS 仅支持 1× 或 2× 缩放。",

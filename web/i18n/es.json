@@ -101,7 +101,7 @@
   "panel.swapCtrlCmd": "Intercambiar Ctrl / Cmd",
   "panel.relayFixAction": "Copiar diagnóstico para IA",
   "panel.relayFixCopied": "Copiado",
-  "panel.relayFixPrompt": "Lee https://tailremote.com/SKILL.md y diagnostica por qué TailRemote en {host} usa un relay a través de {path}{detail}; después ayúdame a cambiar a una conexión P2P directa.",
+  "panel.relayFixPrompt": "Lee  y diagnostica por qué TailRemote en {host} usa un relay a través de {path}{detail}; después ayúdame a cambiar a una conexión P2P directa.",
   "mode.retina": "Retina",
   "mode.retinaAria": "Escala Retina",
   "mode.retinaNote": "macOS usa escala 1× o 2×.",

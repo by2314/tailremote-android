@@ -10,13 +10,11 @@ from . import CheckResult
 from .cdp import CDPClient
 from .web_harness import Diagnostics, close_cdp_target, open_cdp_target
 
-
 def _with_h264_query(url: str) -> str:
     parts = urllib.parse.urlsplit(url)
     query = dict(urllib.parse.parse_qsl(parts.query, keep_blank_values=True))
     query["codec"] = "h264"
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, urllib.parse.urlencode(query), parts.fragment))
-
 
 def run_stream_mode_upgrade_smoke(cdp: CDPClient, url: str, timeout: float = 20.0) -> CheckResult:
     """Start H.264 in Data Saver after refresh-rate detection, switch live to Auto, assert full width on same peer."""

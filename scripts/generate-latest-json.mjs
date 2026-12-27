@@ -31,7 +31,7 @@ const version = String(args.version || '').replace(/^v/, '');
 const tag = args.tag || `v${version}`;
 const repo = args.repo || process.env.GITHUB_REPOSITORY || 'tailremote/tailremote';
 const artifactsDir = args['artifacts-dir'] || 'release-artifacts';
-const r2Base = (args['r2-base'] || 'https://dl.tailremote.com/releases').replace(/\/+$/, '');
+const r2Base = (args['r2-base'] || '/i18n').replace(/\/+$/, '');
 const outputPath = args.output || 'latest.json';
 const notes = (typeof args.notes === 'string' && args.notes.trim()) ||
   (typeof args['notes-file'] === 'string' && existsSync(args['notes-file'])

@@ -68,7 +68,6 @@ else:
     from smoke.virtual_display import run_virtual_display_smoke
     from smoke.web_harness import find_chrome, launch_chrome
 
-
 def _read_local_key() -> str | None:
     candidates: list[Path] = []
     override = os.environ.get("TAILREMOTE_SETTINGS_PATH")
@@ -95,7 +94,6 @@ def _read_local_key() -> str | None:
             continue
     return None
 
-
 def _http_json(url: str, *, method: str = "GET", body: dict[str, Any] | None = None, origin: str | None = None) -> dict[str, Any]:
     headers = {"Accept": "application/json"}
     data = None
@@ -111,7 +109,6 @@ def _http_json(url: str, *, method: str = "GET", body: dict[str, Any] | None = N
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     with urllib.request.urlopen(req, timeout=8.0) as resp:
         return json.loads(resp.read().decode("utf-8"))
-
 
 def resolve_viewer_target(url: str) -> tuple[str, Callable[[], None]]:
     """Resolve the viewer URL and return a callback to restore local Direct Network settings."""
@@ -168,7 +165,6 @@ def resolve_viewer_target(url: str) -> tuple[str, Callable[[], None]]:
         raise
 
     return str(urls[0]), restore
-
 
 # ---------------------------------------------------------------------------
 # Preload instrumentation injected before page scripts run
@@ -227,7 +223,6 @@ PRELOAD_SCRIPT = r"""
 })();
 """
 
-
 @dataclass
 class PageDiagnostics:
     console_errors: list[str] = field(default_factory=list)
@@ -261,7 +256,6 @@ class PageDiagnostics:
                 with self.lock:
                     self.http_errors.append(f"HTTP {status} {url}")
 
-
 # ---------------------------------------------------------------------------
 # Main smoke runner
 # ---------------------------------------------------------------------------
@@ -272,7 +266,6 @@ RELEASE_CHROME_FLAGS = [
     "--ignore-certificate-errors",
     "--disable-background-timer-throttling",
 ]
-
 
 def run_smoke(args: argparse.Namespace) -> list[CheckResult]:
     chrome_path = find_chrome(args.chrome)
@@ -623,7 +616,6 @@ def run_smoke(args: argparse.Namespace) -> list[CheckResult]:
         restore_direct()
         shutil.rmtree(profile_dir, ignore_errors=True)
 
-
 def run_cli_smoke(args: argparse.Namespace) -> CheckResult:
     """Verify `tailremote status` outputs human-readable text (never raw JSON)."""
     if not args.cli and not is_loopback_url(args.url):
@@ -670,7 +662,6 @@ def run_cli_smoke(args: argparse.Namespace) -> CheckResult:
         detail = "; ".join(reasons)
     return CheckResult("5. CLI 0-JSON", ok, detail)
 
-
 def print_summary(url: str, results: list[CheckResult], elapsed_s: float, expected_checks: int) -> None:
     print()
     print(f"TailRemote Pre-Release E2E Smoke Gate ({url}) [{elapsed_s:.2f}s]")
@@ -689,7 +680,6 @@ def print_summary(url: str, results: list[CheckResult], elapsed_s: float, expect
     all_ok = all(r.passed for r in results) and len(results) == expected_checks
     print(f"OVERALL: {'PASS' if all_ok else 'FAIL'} ({sum(1 for r in results if r.passed)}/{len(results)} passed)")
     print()
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="TailRemote pre-release E2E smoke gate")
@@ -714,7 +704,6 @@ def main() -> int:
     expected_checks = 10 if args.clipboard else 9
     print_summary(args.url, results, elapsed, expected_checks)
     return 0 if (len(results) == expected_checks and all(r.passed for r in results)) else 1
-
 
 if __name__ == "__main__":
     sys.exit(main())

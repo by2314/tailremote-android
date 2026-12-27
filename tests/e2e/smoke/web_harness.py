@@ -29,7 +29,6 @@ MOCK_STATUS: dict[str, Any] = {
     "update": None,
 }
 
-
 def find_chrome(explicit: str | None = None) -> str:
     candidates: list[str] = []
     if explicit:
@@ -69,7 +68,6 @@ def find_chrome(explicit: str | None = None) -> str:
         "Could not locate Chrome/Chromium executable. Set CHROME env var or pass --chrome."
     )
 
-
 def _tail_stderr(stderr_file: Path, max_lines: int = 20) -> str:
     try:
         lines = stderr_file.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -77,7 +75,6 @@ def _tail_stderr(stderr_file: Path, max_lines: int = 20) -> str:
         return ""
     tail = "\n".join(lines[-max_lines:]).strip()
     return f"\nChrome stderr:\n{tail}" if tail else ""
-
 
 def launch_chrome(
     chrome_path: str,
@@ -140,7 +137,6 @@ def launch_chrome(
                 pass
     raise TimeoutError(f"Timed out waiting for Chrome DevToolsActivePort{_tail_stderr(stderr_file)}")
 
-
 def open_cdp_target(cdp: Any) -> tuple[str, str]:
     target_id = cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
     sid = cdp.call("Target.attachToTarget", {"targetId": target_id, "flatten": True})["sessionId"]
@@ -149,7 +145,6 @@ def open_cdp_target(cdp: Any) -> tuple[str, str]:
     cdp.call("Runtime.enable", session_id=sid)
     cdp.call("Network.enable", session_id=sid)
     return target_id, sid
-
 
 def close_cdp_target(cdp: Any, target_id: str, sid: str, *, clear_touch: bool = False) -> None:
     try:
@@ -166,10 +161,8 @@ def close_cdp_target(cdp: Any, target_id: str, sid: str, *, clear_touch: bool = 
     except Exception:
         pass
 
-
 def _is_extension_url(url: str | None) -> bool:
     return bool(url) and any(url.startswith(p) for p in EXTENSION_PREFIXES)
-
 
 def _stack_has_extension(stack: dict[str, Any] | None) -> bool:
     while stack:
@@ -178,7 +171,6 @@ def _stack_has_extension(stack: dict[str, Any] | None) -> bool:
                 return True
         stack = stack.get("parent")
     return False
-
 
 @dataclass
 class Diagnostics:
@@ -218,7 +210,6 @@ class Diagnostics:
             if status >= 400:
                 with self.lock:
                     self.http_errors.append(f"HTTP {status} {url}")
-
 
 class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {
@@ -348,7 +339,6 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_DELETE(self) -> None:
         self._send_json({"ok": True})
-
 
 def run_swap_ctrl_cmd_check(
     cdp: Any,
@@ -496,7 +486,6 @@ def run_swap_ctrl_cmd_check(
             })()""",
             session_id,
         )
-
 
 def run_presentation_watchdog_check(cdp: CDPClient, session_id: str) -> None:
     res = cdp.evaluate(

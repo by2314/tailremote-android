@@ -233,7 +233,6 @@ static inline void establish_peer_ice_dtls(tailrtc_t *rtc,
     CHECK(atomic_load(&cb_state->connected_count) == 1);
 }
 
-
 void run_m3_audio_renegotiation_and_dc_scenario(void);
 void run_ipv6_loopback_session_scenario(void);
 void run_tailscale_only_rejection_scenario(void);

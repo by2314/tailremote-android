@@ -7,7 +7,6 @@ from typing import Any
 from . import CheckResult
 from .cdp import CDPClient
 
-
 def run_video_cadence_smoke(cdp: CDPClient, session_id: str) -> CheckResult:
     """Measure live presented frame cadence while oscillating 1px 0x01 mouse moves for 2.0s."""
     res: dict[str, Any] = cdp.evaluate(

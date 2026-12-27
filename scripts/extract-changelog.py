@@ -10,7 +10,6 @@ import pathlib
 import re
 import sys
 
-
 def extract(text: str, version: str) -> str:
     ver = version.lstrip("v")
     pattern = re.compile(
@@ -35,7 +34,6 @@ def extract(text: str, version: str) -> str:
 
     return f"## TailRemote v{ver}\n\n{body}\n"
 
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("version", help="Release version (e.g. 1.2.0 or v1.2.0)")
@@ -59,7 +57,6 @@ def main() -> int:
     else:
         sys.stdout.write(notes)
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

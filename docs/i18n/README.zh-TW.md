@@ -8,9 +8,9 @@
 
 **最快的遠端桌面。0.5 MB 原生被控端（macOS · Windows · Linux），透過 Tailscale 與區域網路連線。**
 
-**[原生用戶端：iPad、Android、桌面端與 Steam Deck（透過 Steam）· 報名 TestFlight →](https://tailremote.com/zh-tw/apps)**
+**[原生用戶端：iPad、Android、桌面端與 Steam Deck（透過 Steam）· 報名 TestFlight →]()**
 
-**[官網](https://tailremote.com/zh-tw)** &nbsp;·&nbsp; **[文件](https://tailremote.com/zh-tw/docs)** &nbsp;·&nbsp; **[實測第一](https://tailremote.com/blog/fastest-remote-desktop-benchmark)** &nbsp;·&nbsp; **[Mac 實測](https://tailremote.com/blog/best-remote-desktop-for-mac-benchmark)** &nbsp;·&nbsp; **[贊助](https://buymeacoffee.com/lewisorton)**
+**[官網]()** &nbsp;·&nbsp; **[文件]()** &nbsp;·&nbsp; **[實測第一]()** &nbsp;·&nbsp; **[Mac 實測]()** &nbsp;·&nbsp; **[贊助](https://buymeacoffee.com/lewisorton)**
 
 <sub>
 <a href="../../README.md">English</a> ·
@@ -47,16 +47,16 @@
 請你的 Agent 自動安裝：
 
 ```text
-請閱讀 https://tailremote.com/SKILL.md 並在這台電腦上安裝 TailRemote
+請閱讀  並在這台電腦上安裝 TailRemote
 ```
 
 或者，如果你更習慣傳統方式：
 
 | 平台 | 系統需求 | 直接下載 |
 | :--- | :--- | :--- |
-| **macOS** | macOS 13.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-arm64.dmg) (0.51 MB) · [R2 鏡像](https://dl.tailremote.com/releases/latest/TailRemote-arm64.dmg) |
-| **Windows** | Windows 10 / 11 (x64) | [TailRemote-windows-x64-setup.exe](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-windows-x64-setup.exe) (0.53 MB) · [可攜版 .zip](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-windows-x64.zip) · [R2 鏡像](https://dl.tailremote.com/releases/latest/TailRemote-windows-x64-setup.exe) |
-| **Linux** | Wayland · Arch (x86_64) · Ubuntu / Debian (amd64 / arm64) | [Arch `.pkg.tar.zst` & Ubuntu/Debian `.deb`](https://github.com/LewisOrton/tailremote/releases/latest) (~0.33 MB) · [支援矩陣](../../linux/README.md) |
+| **macOS** | macOS 13.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/by2314/tailremote-android/releases/latest/download/TailRemote-arm64.dmg) (0.51 MB) · [R2 鏡像](/i18n) |
+| **Windows** | Windows 10 / 11 (x64) | [TailRemote-windows-x64-setup.exe](https://github.com/by2314/tailremote-android/releases/latest/download/TailRemote-windows-x64-setup.exe) (0.53 MB) · [可攜版 .zip](https://github.com/by2314/tailremote-android/releases/latest/download/TailRemote-windows-x64.zip) · [R2 鏡像](/i18n) |
+| **Linux** | Wayland · Arch (x86_64) · Ubuntu / Debian (amd64 / arm64) | [Arch `.pkg.tar.zst` & Ubuntu/Debian `.deb`](https://github.com/by2314/tailremote-android/releases/latest) (~0.33 MB) · [支援矩陣](../../linux/README.md) |
 
 1. **安裝主機端** - macOS 將 **TailRemote.app** 拖入 `/Applications` 並授予**螢幕錄製**與**輔助使用**權限；Windows 執行單檔安裝程式（詳見 [windows/README.md](../../windows/README.md)）；Linux (Wayland) 安裝 `.pkg.tar.zst` 或 `.deb` 套件並啟用 `tailremote-host.service`（完整支援矩陣見 [linux/README.md](../../linux/README.md)）。
 2. **啟用 HTTPS Certificates** - 在 [Tailscale 管理主控台](https://login.tailscale.com/admin/dns) 啟用 HTTPS 憑證；或切換為**區域網路 / VPN** 模式，相容本機區網、Headscale、NetBird、ZeroTier 或自建 WireGuard。
@@ -162,7 +162,7 @@ Apple 公證（`macos/release.sh`）、基準測試與端對端測試指南請�
 
 ## 理念
 
-TailRemote 是一個**有主見的開源（非開放貢獻）專案**，程式碼以潔淨室方式維護，因此不需要也不接受外部 Pull Request 與程式碼修補或實作建議（外部 PR 會自動關閉）。真正有幫助的參與方式是建立 [Issue](https://github.com/LewisOrton/tailremote/issues)，提供清楚的 Bug 回報與重現步驟、測試案例、實際環境診斷資訊（如 `tailremote status`）或功能與設計方向建議。
+TailRemote 是一個**有主見的開源（非開放貢獻）專案**，程式碼以潔淨室方式維護，因此不需要也不接受外部 Pull Request 與程式碼修補或實作建議（外部 PR 會自動關閉）。真正有幫助的參與方式是建立 [Issue](https://github.com/by2314/tailremote-android/issues)，提供清楚的 Bug 回報與重現步驟、測試案例、實際環境診斷資訊（如 `tailremote status`）或功能與設計方向建議。
 
 <br />
 
@@ -178,7 +178,7 @@ TailRemote 是一個**有主見的開源（非開放貢獻）專案**，程式�
 
 <sub>
 依 <a href="../../LICENSE">AGPL-3.0</a> 授權開源 · <a href="../../SECURITY.md">安全性</a> · <a href="../../THIRD_PARTY_LICENSES.md">第三方授權</a> · 與 Tailscale Inc. 無隸屬關係<br />
-由 <a href="https://lewiso.com/about">Lewis Orton</a> 打造 · <a href="https://buymeacoffee.com/lewisorton">贊助支持</a>
+由 <a href=""></a> 打造 · <a href="https://buymeacoffee.com/lewisorton">贊助支持</a>
 </sub>
 
 </div>

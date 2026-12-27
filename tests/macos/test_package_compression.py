@@ -13,19 +13,15 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / 'macos/.build/TailRemote.app'
 
-
 def run(*args):
     return subprocess.run(args, check=True, capture_output=True, text=True)
-
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).digest()
 
-
 def app_files(app):
     return {str(p.relative_to(app)): (p.readlink() if p.is_symlink() else digest(p))
             for p in app.rglob('*') if p.is_file() or p.is_symlink()}
-
 
 @unittest.skipUnless(sys.platform == 'darwin' and APP.exists(), 'Requires a macOS Release app')
 class PackageCompressionTest(unittest.TestCase):
@@ -92,7 +88,6 @@ class PackageCompressionTest(unittest.TestCase):
             self.assertEqual(subprocess.run(['xz', '-dc', str(archive_xz)],
                                            check=True, capture_output=True).stdout, tar.read_bytes())
             print(f'ZIP bytes: {archive.stat().st_size}; tar.xz bytes: {len(compressed)}')
-
 
 if __name__ == '__main__':
     unittest.main()

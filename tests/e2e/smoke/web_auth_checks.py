@@ -10,7 +10,6 @@ from pathlib import Path
 from .cdp import CDPClient
 from .web_harness import Diagnostics, SmokeHTTPHandler
 
-
 class AuthSmokeHTTPHandler(SmokeHTTPHandler):
     auth_active = False
     auth_accepted = False
@@ -36,7 +35,6 @@ class AuthSmokeHTTPHandler(SmokeHTTPHandler):
                             200 if self.auth_accepted else 401)
             return
         super().do_POST()
-
 
 def run_auth_checks(ws_url, url, handler):
     handler.auth_active = True

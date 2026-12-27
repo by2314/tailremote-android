@@ -101,7 +101,7 @@
   "panel.swapCtrlCmd": "Ctrl / Cmd 바꾸기",
   "panel.relayFixAction": "AI 진단 프롬프트 복사",
   "panel.relayFixCopied": "복사됨",
-  "panel.relayFixPrompt": "https://tailremote.com/SKILL.md 를 읽고 {host}의 TailRemote가 {path}{detail} 경유로 릴레이 연결되는 원인을 진단한 뒤, 직접 P2P 연결로 전환하도록 도와주세요.",
+  "panel.relayFixPrompt": " 를 읽고 {host}의 TailRemote가 {path}{detail} 경유로 릴레이 연결되는 원인을 진단한 뒤, 직접 P2P 연결로 전환하도록 도와주세요.",
   "mode.retina": "Retina",
   "mode.retinaAria": "Retina 배율",
   "mode.retinaNote": "macOS는 1× 또는 2× 배율만 사용합니다.",

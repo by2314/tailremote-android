@@ -8,9 +8,9 @@
 
 **Le bureau à distance le plus rapide. Hôte natif de 0,5 Mo (macOS · Windows · Linux) via Tailscale et LAN.**
 
-**[Apps natives : iPad, Android, Desktop & Steam Deck (via Steam) · Rejoindre TestFlight →](https://tailremote.com/fr/apps)**
+**[Apps natives : iPad, Android, Desktop & Steam Deck (via Steam) · Rejoindre TestFlight →]()**
 
-**[Site web](https://tailremote.com/fr)** &nbsp;·&nbsp; **[Docs](https://tailremote.com/fr/docs)** &nbsp;·&nbsp; **[N°1 Benchmark](https://tailremote.com/blog/fastest-remote-desktop-benchmark)** &nbsp;·&nbsp; **[Benchmark Mac](https://tailremote.com/blog/best-remote-desktop-for-mac-benchmark)** &nbsp;·&nbsp; **[Soutenir](https://buymeacoffee.com/lewisorton)**
+**[Site web]()** &nbsp;·&nbsp; **[Docs]()** &nbsp;·&nbsp; **[N°1 Benchmark]()** &nbsp;·&nbsp; **[Benchmark Mac]()** &nbsp;·&nbsp; **[Soutenir](https://buymeacoffee.com/lewisorton)**
 
 <sub>
 <a href="../../README.md">English</a> ·
@@ -47,16 +47,16 @@
 Demandez à votre agent de l'installer :
 
 ```text
-Lis https://tailremote.com/SKILL.md et installe TailRemote sur cette machine
+Lis  et installe TailRemote sur cette machine
 ```
 
 Ou, si vous préférez la méthode traditionnelle :
 
 | Plateforme | Prérequis | Téléchargement direct |
 | :--- | :--- | :--- |
-| **macOS** | macOS 13.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-arm64.dmg) (0,51 Mo) · [Miroir R2](https://dl.tailremote.com/releases/latest/TailRemote-arm64.dmg) |
-| **Windows** | Windows 10 / 11 (x64) | [TailRemote-windows-x64-setup.exe](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-windows-x64-setup.exe) (0,53 Mo) · [Portable .zip](https://github.com/LewisOrton/tailremote/releases/latest/download/TailRemote-windows-x64.zip) · [Miroir R2](https://dl.tailremote.com/releases/latest/TailRemote-windows-x64-setup.exe) |
-| **Linux** | Wayland · Arch (x86_64) · Ubuntu / Debian (amd64 / arm64) | [Arch `.pkg.tar.zst` & Ubuntu/Debian `.deb`](https://github.com/LewisOrton/tailremote/releases/latest) (~0,33 Mo) · [Matrice de support](../../linux/README.md) |
+| **macOS** | macOS 13.0+ (Apple Silicon) | [TailRemote-arm64.dmg](https://github.com/by2314/tailremote-android/releases/latest/download/TailRemote-arm64.dmg) (0,51 Mo) · [Miroir R2](/i18n) |
+| **Windows** | Windows 10 / 11 (x64) | [TailRemote-windows-x64-setup.exe](https://github.com/by2314/tailremote-android/releases/latest/download/TailRemote-windows-x64-setup.exe) (0,53 Mo) · [Portable .zip](https://github.com/by2314/tailremote-android/releases/latest/download/TailRemote-windows-x64.zip) · [Miroir R2](/i18n) |
+| **Linux** | Wayland · Arch (x86_64) · Ubuntu / Debian (amd64 / arm64) | [Arch `.pkg.tar.zst` & Ubuntu/Debian `.deb`](https://github.com/by2314/tailremote-android/releases/latest) (~0,33 Mo) · [Matrice de support](../../linux/README.md) |
 
 1. **Installez l'hôte** sur la machine à contrôler - sur macOS, glissez **TailRemote.app** dans `/Applications` et accordez **Enregistrement de l'écran** et **Accessibilité** ; sur Windows, lancez le programme d'installation autonome (voir [windows/README.md](../../windows/README.md)) ; sur Linux (Wayland), installez le paquet `.pkg.tar.zst` ou `.deb` et activez `tailremote-host.service` (voir [linux/README.md](../../linux/README.md) pour la matrice de support complète).
 2. **Activez les certificats HTTPS** (*HTTPS Certificates*) dans votre [console Tailscale](https://login.tailscale.com/admin/dns) - ou basculez TailRemote en mode **LAN / VPN** pour les réseaux locaux, Headscale, NetBird, ZeroTier ou une configuration WireGuard personnalisée.
@@ -162,7 +162,7 @@ Consultez **[docs/DEVELOPMENT.md](../DEVELOPMENT.md)** pour la notarisation Appl
 
 ## Philosophie
 
-TailRemote est un projet **open source aux choix affirmés** (non ouvert aux contributions externes) maintenu en interne (clean-room) : les Pull Requests externes ainsi que les correctifs ou propositions d'implémentation de code ne sont ni nécessaires ni acceptés (les PR externes sont fermées automatiquement). Ce qui aide vraiment, c'est d'ouvrir une [Issue](https://github.com/LewisOrton/tailremote/issues) avec des rapports de bugs clairs et leurs étapes de reproduction, des cas de test, des diagnostics réels (y compris `tailremote status`) ou des orientations fonctionnelles et de conception.
+TailRemote est un projet **open source aux choix affirmés** (non ouvert aux contributions externes) maintenu en interne (clean-room) : les Pull Requests externes ainsi que les correctifs ou propositions d'implémentation de code ne sont ni nécessaires ni acceptés (les PR externes sont fermées automatiquement). Ce qui aide vraiment, c'est d'ouvrir une [Issue](https://github.com/by2314/tailremote-android/issues) avec des rapports de bugs clairs et leurs étapes de reproduction, des cas de test, des diagnostics réels (y compris `tailremote status`) ou des orientations fonctionnelles et de conception.
 
 <br />
 
@@ -178,7 +178,7 @@ Si TailRemote a remplacé un abonnement payant ou vous a fait gagner du temps, v
 
 <sub>
 Sous licence <a href="../../LICENSE">AGPL-3.0</a> · <a href="../../SECURITY.md">Sécurité</a> · <a href="../../THIRD_PARTY_LICENSES.md">Licences tierces</a> · Non affilié à Tailscale Inc.<br />
-Créé par <a href="https://lewiso.com/about">Lewis Orton</a> · <a href="https://buymeacoffee.com/lewisorton">Soutenir</a>
+Créé par <a href=""></a> · <a href="https://buymeacoffee.com/lewisorton">Soutenir</a>
 </sub>
 
 </div>

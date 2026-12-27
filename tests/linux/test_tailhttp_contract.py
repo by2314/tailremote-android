@@ -16,22 +16,18 @@ import threading
 import time
 import unittest
 
-
 HOST_BIN = Path('/tmp/tailremote-build/tailhttp_test_host')
 if '--host' in sys.argv:
     idx = sys.argv.index('--host')
     HOST_BIN = Path(sys.argv[idx + 1])
     del sys.argv[idx:idx + 2]
 
-
 def make_payload(n: int) -> bytes:
     block = bytes(range(256))
     return (block * ((n + 255) // 256))[:n]
 
-
 def proc_fd_count(pid: int) -> int:
     return len(os.listdir(f'/proc/{pid}/fd'))
-
 
 def proc_rss_kb(pid: int) -> int:
     with open(f'/proc/{pid}/status', 'r', encoding='utf-8') as f:
@@ -39,7 +35,6 @@ def proc_rss_kb(pid: int) -> int:
             if line.startswith('VmRSS:'):
                 return int(line.split()[1])
     return 0
-
 
 class RawWire:
     def __init__(self, port: int, timeout: float = 10.0):
@@ -108,7 +103,6 @@ class RawWire:
             if cl > 0:
                 body = self.read_exact(cl)
         return status, headers, body
-
 
 class TailHTTPContractTest(unittest.TestCase):
     @classmethod
@@ -644,7 +638,6 @@ class TailHTTPContractTest(unittest.TestCase):
         )
         self.assertEqual(fd_after - fd_before, 0)
         self.assertLess(rss_delta_kb, 8192)
-
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

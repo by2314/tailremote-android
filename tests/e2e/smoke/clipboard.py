@@ -17,11 +17,9 @@ from typing import Any
 from . import CheckResult, is_loopback_url
 from .cdp import CDPClient
 
-
 _SMOKE_PNG_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
-
 
 def _read_local_os_clipboard() -> dict[str, Any] | None:
     """Read native OS clipboard formats (text, html, png, file paths) on local hosts."""
@@ -173,7 +171,6 @@ def _read_local_os_clipboard() -> dict[str, Any] | None:
         return None
     return None
 
-
 def _restore_local_os_clipboard(snap: dict[str, Any] | None) -> bool:
     """Restore all saved native OS clipboard formats on local hosts via stdin."""
     if not snap:
@@ -276,7 +273,6 @@ def _restore_local_os_clipboard(snap: dict[str, Any] | None) -> bool:
             return False
     except Exception:
         return False
-
 
 def run_clipboard_smoke(cdp: CDPClient, session_id: str, url: str) -> CheckResult:
     """Exercise /api/clipboard roundtrip and live viewer paste-sync preservation on local hosts."""

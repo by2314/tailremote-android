@@ -5,7 +5,6 @@ from __future__ import annotations
 import urllib.parse
 from dataclasses import dataclass
 
-
 @dataclass
 class CheckResult:
     name: str
@@ -13,7 +12,6 @@ class CheckResult:
     detail: str
     skipped: bool = False
     status_label: str | None = None
-
 
 def is_loopback_url(url: str) -> bool:
     host = (urllib.parse.urlparse(url).hostname or "").lower()

@@ -11,7 +11,6 @@ from .web_checks import _desktop_status
 from .web_desktop_checks import DIRECT_TOUCH_INIT_SCRIPT
 from .web_harness import close_cdp_target, open_cdp_target
 
-
 def run_trackpad_bottom_check(cdp: Any, base_url: str, status_state: dict[str, Any], wait_until: Any) -> None:
     previous = dict(status_state)
     status_state.clear()

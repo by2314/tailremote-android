@@ -42,11 +42,9 @@ else:
     from e2e.smoke.web_trackpad_checks import run_trackpad_bottom_check
     from e2e.smoke.web_harness import MOCK_STATUS, Diagnostics, find_chrome, launch_chrome, run_presentation_watchdog_check, run_swap_ctrl_cmd_check
 
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WEB_SRC_DIR = REPO_ROOT / "web"
 MINIFY_SCRIPT = REPO_ROOT / "scripts" / "minify-web.py"
-
 
 def main() -> int:
     start = time.monotonic()
@@ -793,7 +791,6 @@ def main() -> int:
                     proc.kill()
             server.shutdown()
             server.server_close()
-
 
 if __name__ == "__main__":
     sys.exit(main())

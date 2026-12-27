@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from typing import Callable
 
-
 def minify_css(src: str) -> str:
     """Quote- and url()-aware CSS minifier that preserves math spaces and descendant ':'."""
     n = len(src)
@@ -133,12 +132,10 @@ def minify_css(src: str) -> str:
 
     return "".join(out).strip() + "\n"
 
-
 _HTML_RAW_BLOCK_RE = re.compile(
     r"<(pre|textarea|script|style)\b[^>]*>.*?</\1\s*>",
     re.IGNORECASE | re.DOTALL,
 )
-
 
 def _minify_html_chunk(chunk: str) -> str:
     cleaned = re.sub(r"<!--(?!\[if).*?-->", "", chunk, flags=re.DOTALL)
@@ -148,7 +145,6 @@ def _minify_html_chunk(chunk: str) -> str:
     text = " ".join(lines)
     text = re.sub(r">\s+<", "><", text)
     return re.sub(r"\s+/>", "/>", text)
-
 
 def minify_html(src: str, js_minifier: Callable[[str], str] | None = None) -> str:
     """Preserve <pre>/<textarea>/<style> verbatim; minify inline <script> and strip comments/whitespace elsewhere."""

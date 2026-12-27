@@ -19,7 +19,6 @@ from test_linux_panel_smoke_fuzz import (
     start_mock_host,
 )
 
-
 def watches(pid: int) -> tuple[int, ...]:
     result = []
     for info in Path(f"/proc/{pid}/fdinfo").iterdir():
@@ -32,11 +31,9 @@ def watches(pid: int) -> tuple[int, ...]:
                 result.append(int(line.split()[1].split(":")[1], 16))
     return tuple(sorted(result))
 
-
 def cpu_ticks(pid: int) -> int:
     fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
     return int(fields[11]) + int(fields[12])
-
 
 def check_idle(proc: subprocess.Popen, expected: tuple[int, ...], label: str) -> None:
     start_ticks = cpu_ticks(proc.pid)
@@ -50,7 +47,6 @@ def check_idle(proc: subprocess.Popen, expected: tuple[int, ...], label: str) ->
     percent = 100 * cpu / (time.monotonic() - start)
     assert percent < 5, f"{label}: idle CPU {percent:.2f}%"
     print(f"PASS {label}: watches={expected}, idle CPU={percent:.2f}%", flush=True)
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -175,7 +171,6 @@ def main() -> None:
     finally:
         server.shutdown()
         server.server_close()
-
 
 if __name__ == "__main__":
     main()

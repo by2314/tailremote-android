@@ -546,7 +546,6 @@ export function createZoom(stage, video) {
   return view;
 }
 
-
 export function createDesktopView(stage, video, extent, getHostScale) {
   let viewMode = 'fit';
   let viewport = { left: 0, top: 0, width: 0, height: 0 };

@@ -11,11 +11,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BUILD_DEB_SH = REPO_ROOT / "linux" / "packaging" / "deb" / "build-deb.sh"
 SW_ENCODER_C = REPO_ROOT / "linux" / "src" / "encoder" / "tr_encoder_sw.c"
 
-
 def _write_exe(path: Path, content: str) -> None:
     path.write_text(textwrap.dedent(content).lstrip("\n"), encoding="utf-8")
     path.chmod(0o755)
-
 
 def _loader_codec_packages() -> tuple[list[str], list[str]]:
     src = SW_ENCODER_C.read_text(encoding="utf-8")
@@ -26,7 +24,6 @@ def _loader_codec_packages() -> tuple[list[str], list[str]]:
     if not x264_pkgs or not openh264_pkgs:
         raise AssertionError("Failed to extract versioned codec SONAMEs from tr_encoder_sw.c")
     return x264_pkgs, openh264_pkgs
-
 
 def _parse_control(control_text: str) -> dict[str, str]:
     fields: dict[str, str] = {}
@@ -41,7 +38,6 @@ def _parse_control(control_text: str) -> dict[str, str]:
             current_key = key.strip()
             fields[current_key] = val.strip()
     return fields
-
 
 class DebPackagingContractTest(unittest.TestCase):
     def _build_control_fields(self, arch: str) -> dict[str, str]:
@@ -167,7 +163,6 @@ class DebPackagingContractTest(unittest.TestCase):
                     self.assertIn("intel-media-va-driver", recommends_items)
                 else:
                     self.assertNotIn("intel-media-va-driver", recommends_items)
-
 
 if __name__ == "__main__":
     unittest.main()

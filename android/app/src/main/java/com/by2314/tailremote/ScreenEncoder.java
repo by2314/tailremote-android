@@ -1,0 +1,151 @@
+package com.by2314.tailremote;
+
+import android.graphics.SurfaceTexture;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
+import android.media.projection.MediaProjection;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.Surface;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicLong;
+
+public class ScreenEncoder {
+    private static final String TAG = "ScreenEncoder";
+    private final long rtcPtr;
+    private final int width;
+    private final int height;
+    private MediaCodec codec;
+    private VirtualDisplay virtualDisplay;
+    private Surface surface;
+    private volatile boolean running;
+    private Thread drainThread;
+    private byte[] csd0;
+    private byte[] csd1;
+    private final AtomicLong frameCount = new AtomicLong();
+
+    public ScreenEncoder(long rtcPtr, int width, int height) {
+        this.rtcPtr = rtcPtr;
+        this.width = width;
+        this.height = height;
+    }
+
+    public void start(MediaProjection projection) throws Exception {
+        MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, 8_000_000);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
+        format.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, 0.5f);
+        format.setInteger(MediaFormat.KEY_CAPTURE_RATE, 60);
+        try { format.setInteger(MediaFormat.KEY_LATENCY, 0); } catch (Exception ignored) {}
+        try { format.setInteger("low-latency", 1); } catch (Exception ignored) {}
+
+        codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        surface = codec.createInputSurface();
+        virtualDisplay = projection.createVirtualDisplay("RemoteScreen", width, height, 1,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null);
+        codec.start();
+        running = true;
+        drainThread = new Thread(this::drainLoop, "tr-encoder-drain");
+        drainThread.start();
+        Log.i(TAG, "encoder started " + width + "x" + height);
+    }
+
+    private void drainLoop() {
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        while (running) {
+            try {
+                int index = codec.dequeueOutputBuffer(info, 10_000);
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat fmt = codec.getOutputFormat();
+                    csd0 = readCsd(fmt.getByteBuffer("csd-0"));
+                    csd1 = readCsd(fmt.getByteBuffer("csd-1"));
+                    continue;
+                }
+                if (index < 0) continue;
+                ByteBuffer buf = codec.getOutputBuffer(index);
+                if (buf != null && info.size > 0) {
+                    buf.position(info.offset);
+                    buf.limit(info.offset + info.size);
+                    byte[] frame = new byte[info.size];
+                    buf.get(frame);
+                    boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                        byte[] payload = key ? withCsd(frame) : frame;
+                        NativeBridge.nativeSendVideoFrame(rtcPtr, payload, payload.length, key, info.presentationTimeUs * 1000L);
+                        frameCount.incrementAndGet();
+                    }
+                }
+                codec.releaseOutputBuffer(index, false);
+            } catch (Exception e) {
+                if (running) Log.e(TAG, "drain error", e);
+            }
+        }
+    }
+
+    private byte[] withCsd(byte[] frame) {
+        if (csd0 == null && csd1 == null) return frame;
+        ByteArrayOutputStream out = new ByteArrayOutputStream(frame.length + 256);
+        writeAvcc(out, csd0);
+        writeAvcc(out, csd1);
+        out.write(frame, 0, frame.length);
+        return out.toByteArray();
+    }
+
+    private static void writeAvcc(ByteArrayOutputStream out, byte[] nal) {
+        if (nal == null || nal.length == 0) return;
+        out.write((nal.length >>> 24) & 0xff);
+        out.write((nal.length >>> 16) & 0xff);
+        out.write((nal.length >>> 8) & 0xff);
+        out.write(nal.length & 0xff);
+        out.write(nal, 0, nal.length);
+    }
+
+    private static byte[] readCsd(ByteBuffer buffer) {
+        if (buffer == null) return null;
+        ByteBuffer dup = buffer.duplicate();
+        byte[] raw = new byte[dup.remaining()];
+        dup.get(raw);
+        if (raw.length > 4 && raw[0] == 0 && raw[1] == 0 && raw[2] == 0 && raw[3] == 1) {
+            return java.util.Arrays.copyOfRange(raw, 4, raw.length);
+        }
+        if (raw.length > 3 && raw[0] == 0 && raw[1] == 0 && raw[2] == 1) {
+            return java.util.Arrays.copyOfRange(raw, 3, raw.length);
+        }
+        if (raw.length > 4 && raw[0] == 0 && raw[1] == 0 && (raw[4] & 0x1f) != 0) {
+            return java.util.Arrays.copyOfRange(raw, 4, raw.length);
+        }
+        return raw;
+    }
+
+    public void requestKeyframe() {
+        if (codec == null || !running) return;
+        try {
+            Bundle params = new Bundle();
+            params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+            codec.setParameters(params);
+        } catch (Exception e) {
+            Log.w(TAG, "request keyframe failed", e);
+        }
+    }
+
+    public long framesSent() { return frameCount.get(); }
+
+    public void stop() {
+        running = false;
+        if (drainThread != null) drainThread.interrupt();
+        try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Exception ignored) {}
+        try { if (codec != null) { codec.stop(); codec.release(); } } catch (Exception ignored) {}
+        try { if (surface != null) surface.release(); } catch (Exception ignored) {}
+        virtualDisplay = null;
+        codec = null;
+        surface = null;
+    }
+}

@@ -7,7 +7,6 @@ from typing import Any
 from . import CheckResult
 from .cdp import CDPClient
 
-
 def run_virtual_display_smoke(cdp: CDPClient, session_id: str) -> CheckResult:
     """Verify a phone-aspect virtual display /mode request succeeds without dropping the session."""
     res: dict[str, Any] = cdp.evaluate(

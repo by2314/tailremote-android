@@ -1,6 +1,5 @@
 """IME key and soft keyboard ordering checks through the minified app."""
 
-
 def run_ime_checks(cdp, session_id, status_state, wait_until):
     cdp.evaluate(
         """(() => {

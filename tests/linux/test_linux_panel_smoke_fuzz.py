@@ -37,7 +37,6 @@ FATAL_RE = re.compile(
 
 PASS_RE = re.compile(r"\[panel-fuzz\] PASS seed=(\d+) steps=(\d+) frames=(\d+)")
 
-
 class MockHostState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -48,7 +47,6 @@ class MockHostState:
         self.status_hits = 0
         self.direct_toggles = 0
         self.direct_rotates = 0
-
 
 def start_mock_host(state: MockHostState) -> tuple[http.server.ThreadingHTTPServer, int]:
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -117,7 +115,6 @@ def start_mock_host(state: MockHostState) -> tuple[http.server.ThreadingHTTPServ
     thread.start()
     return server, port
 
-
 def read_proc_metrics(pid: int) -> tuple[int, int] | None:
     try:
         fd_count = len(os.listdir(f"/proc/{pid}/fd"))
@@ -133,7 +130,6 @@ def read_proc_metrics(pid: int) -> tuple[int, int] | None:
     except (FileNotFoundError, ProcessLookupError, PermissionError, ValueError):
         return None
 
-
 def detect_hyprland_sig(env: dict[str, str]) -> str | None:
     if env.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return env["HYPRLAND_INSTANCE_SIGNATURE"]
@@ -143,7 +139,6 @@ def detect_hyprland_sig(env: dict[str, str]) -> str | None:
         return None
     entries = sorted(p.name for p in hypr_dir.iterdir() if p.is_dir())
     return entries[0] if entries else None
-
 
 def hypr_window_exists(pid: int, env: dict[str, str]) -> bool:
     if not shutil.which("hyprctl") or not env.get("HYPRLAND_INSTANCE_SIGNATURE"):
@@ -161,7 +156,6 @@ def hypr_window_exists(pid: int, env: dict[str, str]) -> bool:
     except Exception:
         return False
 
-
 def hypr_close_window(pid: int, env: dict[str, str]) -> bool:
     if not shutil.which("hyprctl") or not env.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return False
@@ -178,13 +172,11 @@ def hypr_close_window(pid: int, env: dict[str, str]) -> bool:
     except Exception:
         return False
 
-
 def kill_process_group(pid: int, sig: int) -> None:
     try:
         os.killpg(pid, sig)
     except (ProcessLookupError, PermissionError):
         pass
-
 
 def build_isolated_env(tmp_dir: Path) -> dict[str, str]:
     env = os.environ.copy()
@@ -239,7 +231,6 @@ def build_isolated_env(tmp_dir: Path) -> dict[str, str]:
     if sig:
         env["HYPRLAND_INSTANCE_SIGNATURE"] = sig
     return env
-
 
 def run_l1_lifecycle(
     binary: Path,
@@ -362,7 +353,6 @@ def run_l1_lifecycle(
         "rss_delta_kb": rss_delta_kb,
         "status_hits": status_delta,
     }
-
 
 def run_l2_fuzz(
     binary: Path,
@@ -517,7 +507,6 @@ def run_l2_fuzz(
         "webapp_launches": len(webapp_launches),
     }
 
-
 def read_png_rows(path: Path) -> tuple[int, list[bytes]]:
     data = path.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
@@ -560,7 +549,6 @@ def read_png_rows(path: Path) -> tuple[int, list[bytes]]:
         previous = row
     return channels, rows
 
-
 def verify_body_scroll_images(directory: Path) -> None:
     for mode in range(3):
         images = [read_png_rows(directory / f"scroll-{mode}-{frame}.png") for frame in range(5)]
@@ -577,7 +565,6 @@ def verify_body_scroll_images(directory: Path) -> None:
             assert shifted[y][18 * channels:440 * channels] == top[y + 64][18 * channels:440 * channels], (
                 f"Share and My Devices must move together: mode={mode}, y={y}"
             )
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Linux Wayland Hub UI L1+L2 Smoke & Seeded Fuzzer.")
@@ -654,7 +641,6 @@ def main() -> int:
         return 1
     print(f"Linux Wayland Panel L1+L2 PASS (total {total_elapsed:.2f}s, 0 crashes).")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

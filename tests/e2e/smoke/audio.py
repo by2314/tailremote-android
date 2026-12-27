@@ -17,7 +17,6 @@ from typing import Any
 from . import CheckResult, is_loopback_url
 from .cdp import CDPClient
 
-
 def generate_sine_wav(
     path: Path,
     *,
@@ -50,7 +49,6 @@ def generate_sine_wav(
         wf.writeframes(bytes(samples))
     return path
 
-
 def play_local_wav(wav_path: Path) -> None:
     """Play a WAV file synchronously on macOS, Windows, or Linux."""
     system = platform.system()
@@ -69,7 +67,6 @@ def play_local_wav(wav_path: Path) -> None:
                 subprocess.run(cmd, check=True)
                 return
         raise RuntimeError("No local audio player found (tried paplay, aplay); pass --tone-cmd or --skip-audio-tone.")
-
 
 def _check_opus_stereo_sdp(cdp: CDPClient, session_id: str) -> dict[str, Any]:
     return cdp.evaluate(
@@ -99,7 +96,6 @@ def _check_opus_stereo_sdp(cdp: CDPClient, session_id: str) -> dict[str, Any]:
         session_id,
     ) or {"ok": False, "localStereo": False, "remoteStereo": False}
 
-
 def _check_sound_mute_toggle(cdp: CDPClient, session_id: str) -> dict[str, Any]:
     return cdp.evaluate(
         """(async () => {
@@ -126,7 +122,6 @@ def _check_sound_mute_toggle(cdp: CDPClient, session_id: str) -> dict[str, Any]:
         user_gesture=True,
         timeout=10.0,
     ) or {"ok": False, "reason": "mute toggle evaluation failed"}
-
 
 def _sample_audio_neteq(cdp: CDPClient, session_id: str, window_ms: int = 3500) -> dict[str, Any]:
     """Sample steady-state WebRTC inbound-rtp audio NetEQ stats over window_ms."""
@@ -195,7 +190,6 @@ def _sample_audio_neteq(cdp: CDPClient, session_id: str, window_ms: int = 3500) 
         timeout=20.0,
     ) or {"error": "neteq-eval-failed"}
 
-
 def _evaluate_neteq(neteq: dict[str, Any], window_ms: int = 3500, *, allow_idle: bool = False) -> tuple[bool, str]:
     if "error" in neteq:
         return False, f"neteq={neteq['error']}"
@@ -218,7 +212,6 @@ def _evaluate_neteq(neteq: dict[str, Any], window_ms: int = 3500, *, allow_idle:
         f"glitch={glitch_ratio * 100:.2f}%)"
     )
     return ok, note
-
 
 def run_audio_smoke(cdp: CDPClient, session_id: str, args: argparse.Namespace, temp_wav: Path) -> CheckResult:
     # Ensure audio is unmuted / enabled in the viewer

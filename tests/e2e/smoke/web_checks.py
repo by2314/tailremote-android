@@ -7,7 +7,6 @@ from typing import Any
 
 from .web_harness import open_cdp_target
 
-
 def run_display_panel_scroll_check(
     cdp: Any,
     session_id: str,
@@ -169,7 +168,6 @@ def run_display_panel_scroll_check(
             })()""",
             session_id,
         )
-
 
 def run_touch_cursor_pulse_check(
     cdp: Any,
@@ -395,7 +393,6 @@ def run_touch_cursor_pulse_check(
             cdp.call("Target.closeTarget", {"targetId": target_id})
         except Exception:
             pass
-
 
 def run_direct_touch_pan_and_drag_check(
     cdp: Any,
@@ -634,7 +631,6 @@ def run_direct_touch_pan_and_drag_check(
         except Exception:
             pass
 
-
 def _desktop_status(display_id: str) -> dict[str, Any]:
     return {
         "name": "smoke-host", "platform": "macos", "codecs": ["H264"],
@@ -645,7 +641,6 @@ def _desktop_status(display_id: str) -> dict[str, Any]:
         }],
         "language": "en", "update": None,
     }
-
 
 def run_folder_drop_error_check(
     cdp: Any,

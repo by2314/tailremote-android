@@ -13,10 +13,8 @@ import threading
 import urllib.parse
 from typing import Any, Callable
 
-
 class WebSocketError(RuntimeError):
     pass
-
 
 class SimpleWebSocket:
     """Minimal blocking RFC 6455 client over a plain TCP socket (127.0.0.1 CDP)."""
@@ -152,7 +150,6 @@ class SimpleWebSocket:
             self._sock.close()
         except Exception:
             pass
-
 
 class CDPClient:
     """Thread-safe Chrome DevTools Protocol client with event subscription."""

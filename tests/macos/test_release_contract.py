@@ -12,11 +12,9 @@ RELEASE_YML = REPO_ROOT / ".github" / "workflows" / "release.yml"
 TEAM_ID = "ABCDE12345"
 DEV_ID = f"Developer ID Application: TailRemote Test ({TEAM_ID})"
 
-
 def _write_exe(path: Path, content: str) -> None:
     path.write_text(textwrap.dedent(content).lstrip("\n"), encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-
 
 def _extract_step_block(yml: str, step_name: str) -> str:
     marker = f"      - name: {step_name}\n"
@@ -28,7 +26,6 @@ def _extract_step_block(yml: str, step_name: str) -> str:
             end = sum(len(l) for l in rest.splitlines(keepends=True)[:idx])
             break
     return rest[:end]
-
 
 def _extract_step_run(yml: str, step_name: str) -> str:
     block = _extract_step_block(yml, step_name)
@@ -42,7 +39,6 @@ def _extract_step_run(yml: str, step_name: str) -> str:
                 body.append(sub[10:] if sub.startswith("          ") else "")
             return "\n".join(body)
     raise AssertionError(f"Could not find 'run: |' in step {step_name!r}")
-
 
 class MacOSReleaseContractTest(unittest.TestCase):
     def _run_release(self, env_overrides: dict[str, str | None], stub_env: dict[str, str] | None = None):
@@ -307,7 +303,6 @@ class MacOSReleaseContractTest(unittest.TestCase):
         self.assertIn("APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}", build_step)
         self.assertIn("run: ./macos/release.sh", build_step)
         self.assertIn("name: macos-arm64\n          if-no-files-found: error", yml)
-
 
 if __name__ == "__main__":
     unittest.main()

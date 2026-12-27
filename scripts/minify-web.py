@@ -33,10 +33,8 @@ _REGEX_PREV_KEYWORDS = {
 _CONTROL_PAREN_KEYWORDS = {"if", "while", "for", "with"}
 _REGEX_PREV_PUNCT = set("(=,[!&|?:;{}~+-*%^<>")
 
-
 def _is_ident(ch: str) -> bool:
     return ch.isalnum() or ch in "_$"
-
 
 def _needs_space_between(prev_tok_kind: str, prev_ch: str, next_ch: str) -> bool:
     if not prev_ch or not next_ch:
@@ -58,7 +56,6 @@ def _needs_space_between(prev_tok_kind: str, prev_ch: str, next_ch: str) -> bool
     if prev_ch == "/" and next_ch in ("/", "*"):
         return True
     return False
-
 
 def minify_js(src: str) -> str:
     n = len(src)
@@ -281,10 +278,8 @@ def minify_js(src: str) -> str:
     res = "".join(out).strip("\n")
     return (res + "\n") if res else ""
 
-
 def minify_html(src: str) -> str:
     return _minify_html(src, minify_js)
-
 
 def _self_test() -> int:
     # CSS descendant combinator & quoted strings
@@ -327,7 +322,6 @@ def _self_test() -> int:
     print("minify-web.py self-test: PASS")
     return 0
 
-
 def _extract_preload_target(tag: str) -> str | None:
     hm = re.search(r'\bhref\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+))', tag, re.I)
     if not hm:
@@ -338,7 +332,6 @@ def _extract_preload_target(tag: str) -> str | None:
     path_part = href.split("?", 1)[0].split("#", 1)[0]
     norm = os.path.normpath(path_part.lstrip("/"))
     return None if norm in ("", ".") else norm.replace("\\", "/")
-
 
 def _check_web_dir(web_dir: str) -> int:
     rc = _self_test()
@@ -432,7 +425,6 @@ def _check_web_dir(web_dir: str) -> int:
     print(f"minify-web.py check ({web_dir}): PASS ({js_count} JS files verified)")
     return 0
 
-
 def _find_esbuild() -> str:
     env_path = os.environ.get("ESBUILD_PATH", "").strip()
     if env_path:
@@ -451,7 +443,6 @@ def _find_esbuild() -> str:
             raise RuntimeError(f"esbuild version mismatch: expected {expected_ver!r}, got {actual_ver!r} ({found})")
     return found
 
-
 def _esbuild_minify(esbuild: str, path: str, ext: str) -> bytes | None:
     cmd = [esbuild, path, "--minify", "--charset=utf8"]
     if ext == ".js":
@@ -460,7 +451,6 @@ def _esbuild_minify(esbuild: str, path: str, ext: str) -> bytes | None:
     if res.returncode != 0 or not res.stdout:
         return None
     return res.stdout
-
 
 def _esbuild_bundle_app(esbuild: str, app_js: str) -> bytes | None:
     cmd = [
@@ -477,7 +467,6 @@ def _esbuild_bundle_app(esbuild: str, app_js: str) -> bytes | None:
         return None
     return res.stdout
 
-
 def _terser_minify(source: bytes) -> bytes:
     version = "5.44.1"
     terser = os.environ.get("TERSER_PATH") or shutil.which("terser")
@@ -492,9 +481,7 @@ def _terser_minify(source: bytes) -> bytes:
         raise RuntimeError(f"terser failed: {result.stderr.decode()}")
     return result.stdout
 
-
 EXTERNAL_I18N_LOCALES = ("zh-Hans", "zh-Hant", "ja", "ko", "de", "fr", "es", "pt")
-
 
 def _compute_i18n_packs(i18n_dir: str) -> tuple[str, dict[str, bytes]]:
     h = hashlib.sha256()
@@ -518,13 +505,11 @@ def _compute_i18n_packs(i18n_dir: str) -> tuple[str, dict[str, bytes]]:
         packs[lang] = canonical.encode("utf-8")
     return h.hexdigest()[:12], packs
 
-
 def _export_i18n_packs(packs: dict[str, bytes], out_dir: str) -> None:
     os.makedirs(out_dir, exist_ok=True)
     for lang, payload in packs.items():
         with open(os.path.join(out_dir, f"{lang}.json"), "wb") as f:
             f.write(payload)
-
 
 def _check_i18n_packs(web_dir: str) -> int:
     i18n_dir = os.path.join(web_dir, "i18n")
@@ -550,7 +535,6 @@ def _check_i18n_packs(web_dir: str) -> int:
             )
             return 1
     return 0
-
 
 def _minify_dir(web_dir: str, use_esbuild: bool = True, export_i18n_dir: str | None = None) -> int:
     node = shutil.which("node") or ""
@@ -645,7 +629,6 @@ def _minify_dir(web_dir: str, use_esbuild: bool = True, export_i18n_dir: str | N
                     return 1
     return 0
 
-
 def main() -> int:
     default_web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
     if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
@@ -672,7 +655,6 @@ def main() -> int:
         )
         return 2
     return _minify_dir(args[0], use_esbuild=use_esbuild)
-
 
 if __name__ == "__main__":
     sys.exit(main())

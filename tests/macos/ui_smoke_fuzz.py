@@ -23,7 +23,6 @@ FATAL_STDERR_RE = re.compile(
     re.IGNORECASE,
 )
 
-
 def list_crash_reports() -> set[Path]:
     dirs = [
         Path.home() / "Library" / "Logs" / "DiagnosticReports",
@@ -38,7 +37,6 @@ def list_crash_reports() -> set[Path]:
             if name.startswith("TailRemote") and (name.endswith(".ips") or name.endswith(".crash")):
                 found.add(p)
     return found
-
 
 def run_phase(
     bin_path: Path,
@@ -101,7 +99,6 @@ def run_phase(
         raise SystemExit(1)
 
     return elapsed
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run macOS Release GUI smoke (L1) and seeded UI fuzzer (L2).")
@@ -185,7 +182,6 @@ def main() -> int:
         return 1
     print(f"macOS GUI Smoke + Fuzzer PASS (total {total_elapsed:.2f}s, 0 crash reports).")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

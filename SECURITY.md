@@ -16,13 +16,13 @@ The following are intentional design boundaries and are not treated as security 
 - **Direct Mode transport and short codes**: Direct Mode is for trusted LAN/VPN networks only (plain HTTP signaling with a 6-character code and per-source exponential backoff).
 - **Authorized viewer actions**: Once a viewer is authorized to control the remote desktop, normal desktop actions (such as file uploads, clipboard sync, or triggering an official signed host update) are expected behavior, not privilege escalation.
 - **Personal file transfers**: Files transferred between your own devices intentionally omit forced Mark-of-the-Web or quarantine attributes.
-- **Update checks, locale packs, and unsigned test builds**: Periodic update checks contact `https://updates.tailremote.com/latest.json` and non-English web UI locale packs are fetched on demand from `https://dl.tailremote.com` and cached locally (no analytics or user tracking). Self-built or unsigned development builds intentionally skip release signature pinning.
+- **Update checks, locale packs, and unsigned test builds**: Periodic update checks contact `` and non-English web UI locale packs are fetched on demand from `/i18n and cached locally (no analytics or user tracking). Self-built or unsigned development builds intentionally skip release signature pinning.
 - **Unverified static/automated scans**: Reports must include a concrete, reproducible proof of concept against a running current release rather than unverified static-analysis or automated checklist output.
 
 ## Release Integrity & Privacy
 
-- Official published releases on `github.com/LewisOrton/tailremote/releases` are built directly from public source on GitHub-hosted Actions runners and ship with SHA-256 checksums (`SHA256SUMS.txt`), GitHub build provenance attestations, and OS code signatures (Apple Developer ID signing and notarization on macOS; Authenticode EV on Windows when signing is configured; unsigned CI or fork builds are for testing only).
-- TailRemote collects zero telemetry, analytics, or user data (aside from standard HTTPS requests to `https://updates.tailremote.com/latest.json` for update checks and `https://dl.tailremote.com` for cached non-English web UI locale packs). All video, audio, and input stays peer-to-peer on your own network.
+- Official published releases on `github.com/by2314/tailremote/releases` are built directly from public source on GitHub-hosted Actions runners and ship with SHA-256 checksums (`SHA256SUMS.txt`), GitHub build provenance attestations, and OS code signatures (Apple Developer ID signing and notarization on macOS; Authenticode EV on Windows when signing is configured; unsigned CI or fork builds are for testing only).
+- TailRemote collects zero telemetry, analytics, or user data (aside from standard HTTPS requests to `` for update checks and `/i18n for cached non-English web UI locale packs). All video, audio, and input stays peer-to-peer on your own network.
 
 ## Supported Versions
 
@@ -37,13 +37,13 @@ Security fixes are released for the latest version of TailRemote.
 
 - **Do not attach `.dmp` process/memory dumps or public cloud-drive dump links to public GitHub issues**, as memory dumps may contain private paths, clipboard contents, or session data.
 - For public bug reports, share only redacted `tailremote status` output, `Copy for AI` diagnostics, or plain-text stack traces.
-- If a raw crash dump is requested for investigation, send it privately to **`hello@lewiso.com`** (prefer minimal thread/stack minidumps over full memory dumps). Dumps are deleted immediately after investigation.
+- If a raw crash dump is requested for investigation, send it privately to **`security@by2314.invalid`** (prefer minimal thread/stack minidumps over full memory dumps). Dumps are deleted immediately after investigation.
 
 ## Reporting a Vulnerability
 
 **Please do not report security vulnerabilities through public GitHub issues.**
 
-Instead, use **[GitHub Private Vulnerability Reporting (Security Advisories)](https://github.com/LewisOrton/tailremote/security/advisories/new)** to send a private report directly to Lewis Orton.
+Instead, use **[GitHub Private Vulnerability Reporting (Security Advisories)](https://github.com/by2314/tailremote-android/security/advisories/new)** to send a private report directly to .
 
 Please include:
 - A clear description of the vulnerability and potential impact
