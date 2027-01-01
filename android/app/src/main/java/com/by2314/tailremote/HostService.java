@@ -83,7 +83,7 @@ public class HostService extends Service implements NativeBridge.Callback {
             int w = size.x, h = size.y;
             displayWidth = w;
             displayHeight = h;
-            int maxDim = 1280;
+            int maxDim = 1920;
             if (Math.max(w, h) > maxDim) {
                 float scale = (float) maxDim / Math.max(w, h);
                 w = Math.round(w * scale) & ~1;

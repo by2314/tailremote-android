@@ -1,6 +1,5 @@
 package com.by2314.tailremote;
 
-import android.graphics.SurfaceTexture;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.MediaCodec;
@@ -11,7 +10,6 @@ import android.os.Bundle;
 import android.util.Log;
 import android.view.Surface;
 
-import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -40,12 +38,14 @@ public class ScreenEncoder {
     public void start(MediaProjection projection) throws Exception {
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, 8_000_000);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
         format.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, 1.0f);
         format.setInteger(MediaFormat.KEY_CAPTURE_RATE, 60);
         try { format.setInteger(MediaFormat.KEY_LATENCY, 0); } catch (Exception ignored) {}
         try { format.setInteger("low-latency", 1); } catch (Exception ignored) {}
+        try { format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0); } catch (Exception ignored) {}
+        try { format.setInteger(MediaFormat.KEY_PRIORITY, 0); } catch (Exception ignored) {}
 
         codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
         try {
