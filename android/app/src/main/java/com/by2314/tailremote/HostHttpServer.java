@@ -170,7 +170,7 @@ public class HostHttpServer {
                         JSONObject req = new JSONObject(body);
                         String sdp = req.optString("sdp", "");
                         String codec = req.optString("codec", "H264");
-                        int mbps = req.optInt("maxBitrateMbps", 12);
+                        int mbps = req.optInt("maxBitrateMbps", 20);
                         JSONObject ans = offerHandler.handleOffer(sdp, codec, mbps);
                         send(socket, 200, "application/json", ans.toString().getBytes(StandardCharsets.UTF_8), "");
                     } catch (Exception e) {

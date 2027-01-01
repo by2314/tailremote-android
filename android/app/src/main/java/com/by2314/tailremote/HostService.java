@@ -16,6 +16,10 @@ import android.view.WindowManager;
 
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 public class HostService extends Service implements NativeBridge.Callback {
     public static final String EXTRA_RESULT_CODE = "resultCode";
     public static final String EXTRA_RESULT_DATA = "resultData";
@@ -24,8 +28,13 @@ public class HostService extends Service implements NativeBridge.Callback {
     private volatile ScreenEncoder encoder;
     private HostHttpServer httpServer;
     private volatile long rtcPtr;
-    private volatile int maxBitrateBps = 12_000_000;
+    private volatile int maxBitrateBps = 20_000_000;
     private volatile int lastBitrateBps = 0;
+    private final ExecutorService inputExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "tr-input");
+        t.setDaemon(true);
+        return t;
+    });
     private static volatile int displayWidth = 0;
     private static volatile int displayHeight = 0;
     private static volatile int streamWidth = 0;
@@ -136,10 +145,15 @@ public class HostService extends Service implements NativeBridge.Callback {
     }
 
     @Override public void onInputData(byte[] data) {
-        TouchService ts = TouchService.instance;
-        if (ts == null) return;
-        if (data.length >= 6 && (data[0] & 0xff) <= 8) ts.handleBinary(data);
-        else if (new String(data).contains("request-keyframe")) onRequestKeyframe();
+        if (data == null || data.length == 0) return;
+        inputExecutor.execute(() -> {
+            if (data.length >= 6 && (data[0] & 0xff) <= 8) {
+                TouchService ts = TouchService.instance;
+                if (ts != null) ts.handleBinary(data);
+            } else if (new String(data, StandardCharsets.UTF_8).contains("request-keyframe")) {
+                onRequestKeyframe();
+            }
+        });
     }
 
     private void stopCapture() {
@@ -152,6 +166,7 @@ public class HostService extends Service implements NativeBridge.Callback {
         stopCapture();
         if (projection != null) projection.stop();
         if (httpServer != null) httpServer.stop();
+        inputExecutor.shutdownNow();
         instance = null;
         super.onDestroy();
     }

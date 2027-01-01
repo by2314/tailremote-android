@@ -28,6 +28,9 @@ public class ScreenEncoder {
     private byte[] frameBuffer = new byte[256 * 1024];
     private byte[] keyBuffer = new byte[256 * 1024 + 512];
     private final AtomicLong frameCount = new AtomicLong();
+    private volatile int targetBitrateBps = 20_000_000;
+    private volatile boolean keyframeRequested = false;
+    private int appliedBitrateBps = 0;
 
     public ScreenEncoder(long rtcPtr, int width, int height) {
         this.rtcPtr = rtcPtr;
@@ -38,7 +41,7 @@ public class ScreenEncoder {
     public void start(MediaProjection projection) throws Exception {
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, 20_000_000);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
         format.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, 1.0f);
         format.setInteger(MediaFormat.KEY_CAPTURE_RATE, 60);
@@ -63,6 +66,7 @@ public class ScreenEncoder {
         virtualDisplay = projection.createVirtualDisplay("RemoteScreen", width, height, 1,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null);
         codec.start();
+        appliedBitrateBps = 0;
         running = true;
         drainThread = new Thread(this::drainLoop, "tr-encoder-drain");
         drainThread.start();
@@ -73,6 +77,7 @@ public class ScreenEncoder {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         while (running) {
             try {
+                applyPendingControl();
                 int index = codec.dequeueOutputBuffer(info, 10_000);
                 if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     MediaFormat fmt = codec.getOutputFormat();
@@ -149,24 +154,36 @@ public class ScreenEncoder {
     }
 
     public void requestKeyframe() {
-        if (codec == null || !running) return;
-        try {
-            Bundle params = new Bundle();
-            params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
-            codec.setParameters(params);
-        } catch (Exception e) {
-            Log.w(TAG, "request keyframe failed", e);
-        }
+        keyframeRequested = true;
     }
 
     public void setBitrate(int bps) {
-        if (codec == null || !running) return;
-        try {
-            Bundle params = new Bundle();
-            params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps);
-            codec.setParameters(params);
-        } catch (Exception e) {
-            Log.w(TAG, "set bitrate failed", e);
+        if (bps > 0) targetBitrateBps = bps;
+    }
+
+    private void applyPendingControl() {
+        MediaCodec c = codec;
+        if (c == null || !running) return;
+        int target = targetBitrateBps;
+        if (target > 0 && target != appliedBitrateBps) {
+            try {
+                Bundle params = new Bundle();
+                params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, target);
+                c.setParameters(params);
+                appliedBitrateBps = target;
+            } catch (Exception e) {
+                Log.w(TAG, "set bitrate failed", e);
+            }
+        }
+        if (keyframeRequested) {
+            keyframeRequested = false;
+            try {
+                Bundle params = new Bundle();
+                params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+                c.setParameters(params);
+            } catch (Exception e) {
+                Log.w(TAG, "request keyframe failed", e);
+            }
         }
     }
 
