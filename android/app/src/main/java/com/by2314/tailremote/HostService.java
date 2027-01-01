@@ -21,9 +21,11 @@ public class HostService extends Service implements NativeBridge.Callback {
     public static final String EXTRA_RESULT_DATA = "resultData";
     private static final String TAG = "HostService";
     private MediaProjection projection;
-    private ScreenEncoder encoder;
+    private volatile ScreenEncoder encoder;
     private HostHttpServer httpServer;
-    private long rtcPtr;
+    private volatile long rtcPtr;
+    private volatile int maxBitrateBps = 12_000_000;
+    private volatile int lastBitrateBps = 0;
     private static volatile int displayWidth = 0;
     private static volatile int displayHeight = 0;
     private static volatile int streamWidth = 0;
@@ -108,9 +110,12 @@ public class HostService extends Service implements NativeBridge.Callback {
             rtcPtr = NativeBridge.nativeCreate(this);
             NativeBridge.nativeSetPreferredCodec(rtcPtr, "H264");
         }
-        NativeBridge.nativeSetBitrateLimits(rtcPtr, 500_000, Math.max(2, mbps) * 1_000_000);
+        int requested = Math.max(1, Math.min(20, mbps)) * 1_000_000;
+        maxBitrateBps = requested;
+        lastBitrateBps = requested;
+        NativeBridge.nativeSetBitrateLimits(rtcPtr, 300_000, requested);
         if (encoder != null) {
-            encoder.setBitrate(Math.max(1, Math.min(20, mbps)) * 1_000_000);
+            encoder.setBitrate(requested);
         }
         String[] ips = HostHttpServer.localIps().toArray(new String[0]);
         String answer = NativeBridge.nativeHandleOffer(rtcPtr, sdp, ips);
@@ -120,6 +125,14 @@ public class HostService extends Service implements NativeBridge.Callback {
 
     @Override public void onRequestKeyframe() {
         if (encoder != null) encoder.requestKeyframe();
+    }
+
+    @Override public void onTargetBitrate(int bitrateBps) {
+        int clamped = Math.max(300_000, Math.min(maxBitrateBps, bitrateBps));
+        if (lastBitrateBps > 0 && Math.abs(clamped - lastBitrateBps) < 50_000) return;
+        lastBitrateBps = clamped;
+        ScreenEncoder e = encoder;
+        if (e != null) e.setBitrate(clamped);
     }
 
     @Override public void onInputData(byte[] data) {

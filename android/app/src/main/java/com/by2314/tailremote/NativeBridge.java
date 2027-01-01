@@ -5,6 +5,7 @@ public class NativeBridge {
     public interface Callback {
         void onRequestKeyframe();
         void onInputData(byte[] data);
+        void onTargetBitrate(int bitrateBps);
     }
     public static native long nativeCreate(Callback cb);
     public static native void nativeDestroy(long ptr);

@@ -18,7 +18,7 @@ public class ScreenEncoder {
     private final long rtcPtr;
     private final int width;
     private final int height;
-    private MediaCodec codec;
+    private volatile MediaCodec codec;
     private VirtualDisplay virtualDisplay;
     private Surface surface;
     private volatile boolean running;

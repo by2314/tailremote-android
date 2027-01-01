@@ -15,6 +15,7 @@ typedef struct {
     jobject cb;
     jmethodID on_keyframe;
     jmethodID on_input;
+    jmethodID on_target_bitrate;
 } jni_ctx_t;
 
 static jni_ctx_t *g_ctx = NULL;
@@ -67,6 +68,22 @@ static void on_datachannel_message(void *user_data, const uint8_t *data, size_t 
     pthread_mutex_unlock(&g_mutex);
 }
 
+static void on_target_bitrate(void *user_data, uint32_t bitrate_bps) {
+    jni_ctx_t *ctx = (jni_ctx_t *)user_data;
+    pthread_mutex_lock(&g_mutex);
+    if (!ctx || ctx != g_ctx || !ctx->cb || !ctx->on_target_bitrate) {
+        pthread_mutex_unlock(&g_mutex);
+        return;
+    }
+    int attached = 0;
+    JNIEnv *env = get_env(ctx, &attached);
+    if (!env) { pthread_mutex_unlock(&g_mutex); return; }
+    (*env)->CallVoidMethod(env, ctx->cb, ctx->on_target_bitrate, (jint)bitrate_bps);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (attached) (*ctx->jvm)->DetachCurrentThread(ctx->jvm);
+    pthread_mutex_unlock(&g_mutex);
+}
+
 JNIEXPORT jlong JNICALL
 Java_com_by2314_tailremote_NativeBridge_nativeCreate(JNIEnv *env, jclass clazz, jobject callback) {
     (void)clazz;
@@ -86,8 +103,9 @@ Java_com_by2314_tailremote_NativeBridge_nativeCreate(JNIEnv *env, jclass clazz, 
     jclass cls = (*env)->GetObjectClass(env, callback);
     ctx->on_keyframe = (*env)->GetMethodID(env, cls, "onRequestKeyframe", "()V");
     ctx->on_input = (*env)->GetMethodID(env, cls, "onInputData", "([B)V");
+    ctx->on_target_bitrate = (*env)->GetMethodID(env, cls, "onTargetBitrate", "(I)V");
     (*env)->DeleteLocalRef(env, cls);
-    if (!ctx->on_keyframe || !ctx->on_input || (*env)->ExceptionCheck(env)) {
+    if (!ctx->on_keyframe || !ctx->on_input || !ctx->on_target_bitrate || (*env)->ExceptionCheck(env)) {
         (*env)->ExceptionClear(env);
         if (ctx->cb) (*env)->DeleteGlobalRef(env, ctx->cb);
         free(ctx);
@@ -96,8 +114,9 @@ Java_com_by2314_tailremote_NativeBridge_nativeCreate(JNIEnv *env, jclass clazz, 
     cfg.user_data = ctx;
     cfg.on_request_keyframe = on_request_keyframe;
     cfg.on_datachannel_message = on_datachannel_message;
+    cfg.on_target_bitrate = on_target_bitrate;
     cfg.max_bitrate_bps = 20000000;
-    cfg.min_bitrate_bps = 1000000;
+    cfg.min_bitrate_bps = 300000;
     cfg.tailscale_only = 0;
     tailrtc_t *rtc = tailrtc_create(&cfg);
     if (!rtc) {
@@ -116,8 +135,9 @@ JNIEXPORT void JNICALL
 Java_com_by2314_tailremote_NativeBridge_nativeDestroy(JNIEnv *env, jclass clazz, jlong ptr) {
     (void)clazz;
     if (!ptr) return;
-    pthread_mutex_lock(&g_mutex);
+    /* Stop the I/O thread before taking the callback lock; callbacks may be in flight. */
     tailrtc_destroy((tailrtc_t *)(intptr_t)ptr);
+    pthread_mutex_lock(&g_mutex);
     if (g_ctx) {
         if (g_ctx->cb) (*env)->DeleteGlobalRef(env, g_ctx->cb);
         free(g_ctx);
