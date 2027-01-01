@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
 import android.media.projection.MediaProjectionManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -16,6 +17,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1002);
+        }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -31,7 +36,7 @@ public class MainActivity extends Activity {
         status = new TextView(this);
         status.setTextSize(16);
         status.setTextColor(Color.rgb(200, 200, 210));
-        status.setText("本机地址：http://" + HostHttpServer.localIp() + ":8080\n另一台安卓设备浏览器直接打开即可连接");
+        status.setText("等待启动共享...\n另一台安卓设备浏览器打开后输入访问码即可连接");
         status.setPadding(0, 32, 0, 32);
         root.addView(status);
 
@@ -51,13 +56,42 @@ public class MainActivity extends Activity {
         a11y.setLayoutParams(lp);
         root.addView(a11y);
 
+        Button stop = new Button(this);
+        stop.setText("停止共享");
+        stop.setOnClickListener(v -> {
+            stopService(new Intent(this, HostService.class));
+            status.setText("共享已停止，点击“开始共享屏幕”重新启动");
+        });
+        LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(-2, -2);
+        stopLp.setMargins(0, 24, 0, 0);
+        stop.setLayoutParams(stopLp);
+        root.addView(stop);
+
         TextView tip = new TextView(this);
         tip.setTextColor(Color.GRAY);
         tip.setTextSize(13);
-        tip.setText("提示：两台设备处于同一局域网或 Tailscale 网络时延迟最低。\n触控注入需要开启上面的无障碍服务。");
+        tip.setText("提示：两台设备处于同一局域网或 Tailscale 网络时延迟最低。\n触控注入需要开启上面的无障碍服务。\n访问码每次启动应用都会重新生成。");
         tip.setPadding(0, 40, 0, 0);
         root.addView(tip);
         setContentView(root);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (HostService.isCapturing()) {
+            showConnected();
+        }
+    }
+
+    private void showConnected() {
+        String code = HostService.accessCode();
+        if (code == null) code = "------";
+        String res = HostService.streamWidth() > 0
+                ? HostService.streamWidth() + "x" + HostService.streamHeight()
+                : "启动中";
+        status.setText("共享已开始！分辨率：" + res + "\n"
+                + "另一台安卓设备浏览器打开：\nhttp://" + HostHttpServer.localIp() + ":8080\n"
+                + "访问码：" + code);
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -67,7 +101,7 @@ public class MainActivity extends Activity {
             svc.putExtra(HostService.EXTRA_RESULT_CODE, resultCode);
             svc.putExtra(HostService.EXTRA_RESULT_DATA, data);
             startForegroundService(svc);
-            status.setText("共享已开始！\n另一台安卓设备浏览器打开：\nhttp://" + HostHttpServer.localIp() + ":8080");
+            status.postDelayed(this::showConnected, 500);
         }
     }
 }

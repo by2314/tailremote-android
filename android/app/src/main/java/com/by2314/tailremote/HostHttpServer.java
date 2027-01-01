@@ -6,7 +6,6 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -16,6 +15,8 @@ import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
@@ -30,8 +31,13 @@ public class HostHttpServer {
     }
 
     private static final int PORT = 8080;
+    private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final int CODE_LENGTH = 6;
+    private static final String SESSION_COOKIE = "tr_session";
+
     private final AssetManager assets;
     private final OfferHandler offerHandler;
+    private final String accessCode;
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private volatile boolean running;
     private ServerSocket serverSocket;
@@ -39,6 +45,20 @@ public class HostHttpServer {
     public HostHttpServer(AssetManager assets, OfferHandler offerHandler) {
         this.assets = assets;
         this.offerHandler = offerHandler;
+        this.accessCode = generateAccessCode();
+    }
+
+    public String accessCode() {
+        return accessCode;
+    }
+
+    private static String generateAccessCode() {
+        SecureRandom random = new SecureRandom();
+        StringBuilder sb = new StringBuilder(CODE_LENGTH);
+        for (int i = 0; i < CODE_LENGTH; i++) {
+            sb.append(CODE_ALPHABET.charAt(random.nextInt(CODE_ALPHABET.length())));
+        }
+        return sb.toString();
     }
 
     public void start() {
@@ -50,7 +70,8 @@ public class HostHttpServer {
                     Socket s = serverSocket.accept();
                     pool.execute(() -> handle(s));
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }, "tr-http-accept");
         t.setDaemon(true);
         t.start();
@@ -69,7 +90,7 @@ public class HostHttpServer {
         } catch (Exception e) { return "127.0.0.1"; }
     }
 
-    private static List<String> localIps() {
+    public static List<String> localIps() {
         List<String> out = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
@@ -94,18 +115,24 @@ public class HostHttpServer {
             String line = reader.readLine();
             if (line == null) { socket.close(); return; }
             String[] parts = line.split(" ");
-            String method = parts[0];
+            String method = parts.length > 0 ? parts[0] : "GET";
             String path = parts.length > 1 ? parts[1] : "/";
             int contentLength = 0;
+            String cookieHeader = "";
             String l;
             while ((l = reader.readLine()) != null && !l.isEmpty()) {
                 int colon = l.indexOf(':');
-                if (colon > 0 && l.substring(0, colon).trim().equalsIgnoreCase("Content-Length")) {
-                    try { contentLength = Integer.parseInt(l.substring(colon + 1).trim()); } catch (Exception ignored) {}
+                if (colon <= 0) continue;
+                String key = l.substring(0, colon).trim();
+                String value = l.substring(colon + 1).trim();
+                if (key.equalsIgnoreCase("Content-Length")) {
+                    try { contentLength = Integer.parseInt(value); } catch (Exception ignored) {}
+                } else if (key.equalsIgnoreCase("Cookie")) {
+                    cookieHeader = value;
                 }
             }
-            String body = "";
-            if (contentLength > 0 && contentLength < 16_000_000) {
+            byte[] bodyBytes = new byte[0];
+            if (contentLength > 0 && contentLength <= 1_000_000) {
                 char[] buf = new char[contentLength];
                 int read = 0;
                 while (read < contentLength) {
@@ -113,49 +140,97 @@ public class HostHttpServer {
                     if (n < 0) break;
                     read += n;
                 }
-                body = new String(buf, 0, read);
+                // ISO-8859-1 reader maps each byte to one char, so this preserves exact UTF-8 bytes.
+                bodyBytes = new byte[read];
+                for (int i = 0; i < read; i++) bodyBytes[i] = (byte) buf[i];
             }
+            String body = new String(bodyBytes, StandardCharsets.UTF_8);
             int q = path.indexOf('?');
             if (q >= 0) path = path.substring(0, q);
 
             if (method.equals("OPTIONS")) {
-                send(socket, 200, "application/json", "{}".getBytes(StandardCharsets.UTF_8));
-            } else if (path.equals("/api/status") || path.equals("/api/control-state")) {
-                send(socket, 200, "application/json", statusJson().getBytes(StandardCharsets.UTF_8));
-            } else if (path.equals("/api/displays") || path.startsWith("/api/displays/")) {
-                send(socket, 200, "application/json", statusJson().getBytes(StandardCharsets.UTF_8));
-            } else if (path.equals("/api/offer") && method.equals("POST")) {
-                try {
-                    JSONObject req = new JSONObject(body);
-                    String sdp = req.optString("sdp", "");
-                    String codec = req.optString("codec", "H264");
-                    int mbps = req.optInt("maxBitrateMbps", 12);
-                    JSONObject ans = offerHandler.handleOffer(sdp, codec, mbps);
-                    send(socket, 200, "application/json", ans.toString().getBytes(StandardCharsets.UTF_8));
-                } catch (Exception e) {
-                    String msg = e.getMessage() == null ? "offer failed" : e.getMessage().replace("\"", "'");
-                    send(socket, 500, "application/json", ("{\"error\":\"" + msg + "\"}").getBytes(StandardCharsets.UTF_8));
-                }
-            } else if (path.startsWith("/api/")) {
-                send(socket, 200, "application/json", "{}".getBytes(StandardCharsets.UTF_8));
-            } else {
-                serveAsset(socket, path);
+                send(socket, 200, "application/json", "{}".getBytes(StandardCharsets.UTF_8), "");
+                return;
             }
+            if (path.equals("/api/auth") && method.equals("POST")) {
+                handleAuth(socket, body);
+                return;
+            }
+            if (path.startsWith("/api/")) {
+                if (!isAuthorized(cookieHeader)) {
+                    send(socket, 401, "application/json",
+                            "{\"authRequired\":true,\"error\":\"Access code required\"}".getBytes(StandardCharsets.UTF_8), "");
+                    return;
+                }
+                if (path.equals("/api/status") || path.equals("/api/control-state") ||
+                        path.equals("/api/displays") || path.startsWith("/api/displays/")) {
+                    send(socket, 200, "application/json", statusJson().getBytes(StandardCharsets.UTF_8), "");
+                } else if (path.equals("/api/offer") && method.equals("POST")) {
+                    try {
+                        JSONObject req = new JSONObject(body);
+                        String sdp = req.optString("sdp", "");
+                        String codec = req.optString("codec", "H264");
+                        int mbps = req.optInt("maxBitrateMbps", 12);
+                        JSONObject ans = offerHandler.handleOffer(sdp, codec, mbps);
+                        send(socket, 200, "application/json", ans.toString().getBytes(StandardCharsets.UTF_8), "");
+                    } catch (Exception e) {
+                        String msg = e.getMessage() == null ? "offer failed" : e.getMessage();
+                        send(socket, 500, "application/json",
+                                new JSONObject().put("error", msg).toString().getBytes(StandardCharsets.UTF_8), "");
+                    }
+                } else {
+                    send(socket, 200, "application/json", "{}".getBytes(StandardCharsets.UTF_8), "");
+                }
+                return;
+            }
+            serveAsset(socket, path);
         } catch (Exception ignored) {
         } finally {
             try { socket.close(); } catch (Exception ignored) {}
         }
     }
 
+    private void handleAuth(Socket socket, String body) throws Exception {
+        try {
+            String token = new JSONObject(body).optString("token", "").trim().toUpperCase(Locale.ROOT);
+            if (MessageDigest.isEqual(accessCode.getBytes(StandardCharsets.UTF_8),
+                    token.getBytes(StandardCharsets.UTF_8))) {
+                String cookie = "Set-Cookie: " + SESSION_COOKIE + "=" + accessCode
+                        + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400\r\n";
+                send(socket, 200, "application/json", "{}".getBytes(StandardCharsets.UTF_8), cookie);
+            } else {
+                send(socket, 401, "application/json",
+                        "{\"authRequired\":true,\"error\":\"Invalid access code\"}".getBytes(StandardCharsets.UTF_8), "");
+            }
+        } catch (Exception e) {
+            send(socket, 400, "application/json",
+                    "{\"error\":\"Invalid auth request\"}".getBytes(StandardCharsets.UTF_8), "");
+        }
+    }
+
+    private boolean isAuthorized(String cookieHeader) {
+        if (cookieHeader == null || cookieHeader.isEmpty()) return false;
+        for (String part : cookieHeader.split(";")) {
+            String[] kv = part.trim().split("=", 2);
+            if (kv.length == 2 && kv[0].trim().equals(SESSION_COOKIE)) {
+                return MessageDigest.isEqual(accessCode.getBytes(StandardCharsets.UTF_8),
+                        kv[1].trim().getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        return false;
+    }
+
     private String statusJson() throws Exception {
-        int w = 1280, h = 720;
+        int w = HostService.displayWidth();
+        int h = HostService.displayHeight();
         JSONObject d = new JSONObject();
         d.put("id", "screen").put("name", "Android Screen").put("width", w).put("height", h)
           .put("pixelWidth", w).put("pixelHeight", h).put("primary", true).put("isVirtual", false);
         org.json.JSONArray displays = new org.json.JSONArray().put(d);
         JSONObject root = new JSONObject();
         root.put("name", Build.MODEL).put("platform", "android").put("deviceType", "phone")
-            .put("screenRecording", true).put("accessibility", TouchService.instance != null)
+            .put("screenRecording", HostService.isCapturing())
+            .put("accessibility", TouchService.instance != null)
             .put("stylus", false).put("sameDevice", false).put("localSettings", true)
             .put("sessionLocked", false).put("connections", 0)
             .put("codecs", new org.json.JSONArray().put("H264"))
@@ -166,8 +241,7 @@ public class HostHttpServer {
 
     private void serveAsset(Socket socket, String path) throws Exception {
         String rel = path.equals("/") ? "index.html" : path.substring(1);
-        if (rel.contains("..")) { send(socket, 403, "text/plain", new byte[0]); return; }
-        if (rel.equals("viewer.webmanifest")) rel = "viewer.webmanifest";
+        if (rel.contains("..") || rel.startsWith("/")) { send(socket, 403, "text/plain", new byte[0], ""); return; }
         try (InputStream in = assets.open("viewer/" + rel)) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
@@ -180,9 +254,9 @@ public class HostHttpServer {
                         .replace("</head>", "<script>window.__TAILREMOTE_I18N_BASE__='/i18n';</script></head>");
                 data = html.getBytes(StandardCharsets.UTF_8);
             }
-            send(socket, 200, mime(rel), data);
+            send(socket, 200, mime(rel), data, "");
         } catch (Exception e) {
-            send(socket, 404, "application/json", "{\"error\":\"not found\"}".getBytes(StandardCharsets.UTF_8));
+            send(socket, 404, "application/json", "{\"error\":\"not found\"}".getBytes(StandardCharsets.UTF_8), "");
         }
     }
 
@@ -197,11 +271,12 @@ public class HostHttpServer {
         return "application/octet-stream";
     }
 
-    private static void send(Socket socket, int code, String type, byte[] body) throws Exception {
-        String status = code == 200 ? "OK" : code == 404 ? "Not Found" : "Error";
+    private static void send(Socket socket, int code, String type, byte[] body, String extraHeaders) throws Exception {
+        String status = code == 200 ? "OK" : code == 401 ? "Unauthorized" : code == 403 ? "Forbidden" : code == 404 ? "Not Found" : "Error";
         String headers = "HTTP/1.1 " + code + " " + status + "\r\nContent-Type: " + type
                 + "\r\nContent-Length: " + body.length
-                + "\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Methods: GET,POST,OPTIONS\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+                + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n"
+                + extraHeaders + "\r\n";
         OutputStream out = socket.getOutputStream();
         out.write(headers.getBytes(StandardCharsets.ISO_8859_1));
         out.write(body);

@@ -136,6 +136,17 @@ public class ScreenEncoder {
         }
     }
 
+    public void setBitrate(int bps) {
+        if (codec == null || !running) return;
+        try {
+            Bundle params = new Bundle();
+            params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps);
+            codec.setParameters(params);
+        } catch (Exception e) {
+            Log.w(TAG, "set bitrate failed", e);
+        }
+    }
+
     public long framesSent() { return frameCount.get(); }
 
     public void stop() {

@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <android/log.h>
+#include <pthread.h>
 #include "tailrtc.h"
 
 #define TAG "TailRemoteJNI"
@@ -17,6 +18,7 @@ typedef struct {
 } jni_ctx_t;
 
 static jni_ctx_t *g_ctx = NULL;
+static pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static JNIEnv *get_env(jni_ctx_t *ctx, int *attached) {
     JNIEnv *env = NULL;
@@ -30,21 +32,30 @@ static JNIEnv *get_env(jni_ctx_t *ctx, int *attached) {
 
 static void on_request_keyframe(void *user_data) {
     jni_ctx_t *ctx = (jni_ctx_t *)user_data;
-    if (!ctx || !ctx->cb || !ctx->on_keyframe) return;
+    pthread_mutex_lock(&g_mutex);
+    if (!ctx || ctx != g_ctx || !ctx->cb || !ctx->on_keyframe) {
+        pthread_mutex_unlock(&g_mutex);
+        return;
+    }
     int attached = 0;
     JNIEnv *env = get_env(ctx, &attached);
-    if (!env) return;
+    if (!env) { pthread_mutex_unlock(&g_mutex); return; }
     (*env)->CallVoidMethod(env, ctx->cb, ctx->on_keyframe);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     if (attached) (*ctx->jvm)->DetachCurrentThread(ctx->jvm);
+    pthread_mutex_unlock(&g_mutex);
 }
 
 static void on_datachannel_message(void *user_data, const uint8_t *data, size_t len) {
     jni_ctx_t *ctx = (jni_ctx_t *)user_data;
-    if (!ctx || !ctx->cb || !ctx->on_input || !data || len == 0) return;
+    pthread_mutex_lock(&g_mutex);
+    if (!ctx || ctx != g_ctx || !ctx->cb || !ctx->on_input || !data || len == 0) {
+        pthread_mutex_unlock(&g_mutex);
+        return;
+    }
     int attached = 0;
     JNIEnv *env = get_env(ctx, &attached);
-    if (!env) return;
+    if (!env) { pthread_mutex_unlock(&g_mutex); return; }
     jbyteArray arr = (*env)->NewByteArray(env, (jsize)len);
     if (arr) {
         (*env)->SetByteArrayRegion(env, arr, 0, (jsize)len, (const jbyte *)data);
@@ -53,16 +64,19 @@ static void on_datachannel_message(void *user_data, const uint8_t *data, size_t 
     }
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     if (attached) (*ctx->jvm)->DetachCurrentThread(ctx->jvm);
+    pthread_mutex_unlock(&g_mutex);
 }
 
 JNIEXPORT jlong JNICALL
 Java_com_by2314_tailremote_NativeBridge_nativeCreate(JNIEnv *env, jclass clazz, jobject callback) {
     (void)clazz;
+    pthread_mutex_lock(&g_mutex);
     if (g_ctx) {
         if (g_ctx->cb) (*env)->DeleteGlobalRef(env, g_ctx->cb);
         free(g_ctx);
         g_ctx = NULL;
     }
+    pthread_mutex_unlock(&g_mutex);
     tailrtc_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     jni_ctx_t *ctx = (jni_ctx_t *)calloc(1, sizeof(jni_ctx_t));
@@ -72,6 +86,13 @@ Java_com_by2314_tailremote_NativeBridge_nativeCreate(JNIEnv *env, jclass clazz, 
     jclass cls = (*env)->GetObjectClass(env, callback);
     ctx->on_keyframe = (*env)->GetMethodID(env, cls, "onRequestKeyframe", "()V");
     ctx->on_input = (*env)->GetMethodID(env, cls, "onInputData", "([B)V");
+    (*env)->DeleteLocalRef(env, cls);
+    if (!ctx->on_keyframe || !ctx->on_input || (*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        if (ctx->cb) (*env)->DeleteGlobalRef(env, ctx->cb);
+        free(ctx);
+        return 0;
+    }
     cfg.user_data = ctx;
     cfg.on_request_keyframe = on_request_keyframe;
     cfg.on_datachannel_message = on_datachannel_message;
@@ -84,7 +105,9 @@ Java_com_by2314_tailremote_NativeBridge_nativeCreate(JNIEnv *env, jclass clazz, 
         free(ctx);
         return 0;
     }
+    pthread_mutex_lock(&g_mutex);
     g_ctx = ctx;
+    pthread_mutex_unlock(&g_mutex);
     LOGI("tailrtc session created");
     return (jlong)(intptr_t)rtc;
 }
@@ -93,12 +116,14 @@ JNIEXPORT void JNICALL
 Java_com_by2314_tailremote_NativeBridge_nativeDestroy(JNIEnv *env, jclass clazz, jlong ptr) {
     (void)clazz;
     if (!ptr) return;
+    pthread_mutex_lock(&g_mutex);
     tailrtc_destroy((tailrtc_t *)(intptr_t)ptr);
     if (g_ctx) {
         if (g_ctx->cb) (*env)->DeleteGlobalRef(env, g_ctx->cb);
         free(g_ctx);
         g_ctx = NULL;
     }
+    pthread_mutex_unlock(&g_mutex);
 }
 
 JNIEXPORT jstring JNICALL

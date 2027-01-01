@@ -1,59 +1,24 @@
 # Security Policy
 
-## Security Model
+## Security Model (Android-only fork)
 
-TailRemote is designed around peer-to-peer, end-to-end encrypted remote access:
+This fork runs a **host service on Android** and serves a browser viewer over plain HTTP on port `8080`:
 
-- **Tailscale mode (default)**: All signaling and media run directly over your private Tailscale WireGuard tailnet via Tailscale Serve HTTPS (`7443`) and WebRTC DTLS/SRTP, with no third-party relay servers and no TailRemote account.
-- **Direct Mode (LAN / VPN)**: Serves the web UI, authentication, and signaling over plain HTTP (no built-in TLS) using a host-generated access token, per-IP rate limiting, and `HttpOnly`/`SameSite` session cookies, with WebRTC DTLS/SRTP for media and data. Because HTTP authentication and WebRTC signaling are unencrypted, an active or passive attacker on an untrusted LAN can intercept the access token or session cookie, or perform a man-in-the-middle attack on signaling SDP (including DTLS fingerprints). Use Direct Mode only on a trusted private LAN or inside an encrypted VPN/mesh tunnel, and never expose the Direct Mode port to the public internet or untrusted networks.
-- **Privileged input (Remote Unlock)**: On macOS, uses a minimal local-only `SMAppService` LaunchDaemon that accepts input only from the authenticated local host process for the active console user. On Windows, runs via a `LocalSystem` Windows Service that launches the host in the active console session for Session 0, lock-screen capture, and SAS (`Ctrl+Alt+Del`) access, and requires a protected admin-only installation directory (such as the standard installer).
+- **Access code**: Each app launch generates a cryptographically random 6-character code (16-symbol alphabet, `SecureRandom`). `POST /api/auth` validates the code in constant time and issues an `HttpOnly; SameSite=Lax` session cookie. All other `/api/*` endpoints (including `/api/status` and `/api/offer`) return `401 {authRequired:true}` without a valid cookie.
+- **Media & input**: Video and input travel over WebRTC with DTLS-SRTP encryption via the in-tree `tailrtc` engine (ICE/STUN, Mbed TLS). No third-party relay or cloud account is used.
+- **Input injection**: Remote touch requires the user to explicitly enable the app's Android Accessibility service. Gestures are dispatched through `AccessibilityService.dispatchGesture`.
 
-## Explicitly Out of Scope
+## Threat boundaries
 
-The following are intentional design boundaries and are not treated as security vulnerabilities:
-
-- **Tailnet peer trust**: In Tailscale mode, access control is delegated to Tailscale ACLs and node sharing. TailRemote is designed for unattended access and intentionally does not add per-session approval prompts or secondary account matching on top of Tailscale.
-- **Direct Mode transport and short codes**: Direct Mode is for trusted LAN/VPN networks only (plain HTTP signaling with a 6-character code and per-source exponential backoff).
-- **Authorized viewer actions**: Once a viewer is authorized to control the remote desktop, normal desktop actions (such as file uploads, clipboard sync, or triggering an official signed host update) are expected behavior, not privilege escalation.
-- **Personal file transfers**: Files transferred between your own devices intentionally omit forced Mark-of-the-Web or quarantine attributes.
-- **Update checks, locale packs, and unsigned test builds**: Periodic update checks contact `` and non-English web UI locale packs are fetched on demand from `/i18n and cached locally (no analytics or user tracking). Self-built or unsigned development builds intentionally skip release signature pinning.
-- **Unverified static/automated scans**: Reports must include a concrete, reproducible proof of concept against a running current release rather than unverified static-analysis or automated checklist output.
-
-## Release Integrity & Privacy
-
-- Official published releases on `github.com/by2314/tailremote/releases` are built directly from public source on GitHub-hosted Actions runners and ship with SHA-256 checksums (`SHA256SUMS.txt`), GitHub build provenance attestations, and OS code signatures (Apple Developer ID signing and notarization on macOS; Authenticode EV on Windows when signing is configured; unsigned CI or fork builds are for testing only).
-- TailRemote collects zero telemetry, analytics, or user data (aside from standard HTTPS requests to `` for update checks and `/i18n for cached non-English web UI locale packs). All video, audio, and input stays peer-to-peer on your own network.
+- Signaling and authentication are **plain HTTP**. Only run this on a trusted private LAN or inside an encrypted VPN/mesh such as Tailscale. Do not expose port `8080` to the public internet or untrusted networks; an attacker on the path could intercept the access code or tamper with SDP/DTLS fingerprints.
+- The 6-character code is a pairing credential, not a substitute for network isolation. Restarting the app rotates the code and invalidates previously issued cookies.
+- The web viewer assets (HTML/JS/CSS) are served publicly so the login form can render; they contain no session data or host state.
+- No telemetry, analytics, cloud accounts, or third-party relays are used.
 
 ## Supported Versions
 
-Security fixes are released for the latest version of TailRemote.
-
-| Version | Supported |
-| :--- | :--- |
-| Latest release | Yes |
-| Older releases | No (please update to the latest release) |
-
-## Crash Dump & Diagnostic Privacy
-
-- **Do not attach `.dmp` process/memory dumps or public cloud-drive dump links to public GitHub issues**, as memory dumps may contain private paths, clipboard contents, or session data.
-- For public bug reports, share only redacted `tailremote status` output, `Copy for AI` diagnostics, or plain-text stack traces.
-- If a raw crash dump is requested for investigation, send it privately to **`security@by2314.invalid`** (prefer minimal thread/stack minidumps over full memory dumps). Dumps are deleted immediately after investigation.
+Security fixes apply to the latest version of this fork.
 
 ## Reporting a Vulnerability
 
-**Please do not report security vulnerabilities through public GitHub issues.**
-
-Instead, use **[GitHub Private Vulnerability Reporting (Security Advisories)](https://github.com/by2314/tailremote-android/security/advisories/new)** to send a private report directly to .
-
-Please include:
-- A clear description of the vulnerability and potential impact
-- Steps to reproduce or a minimal proof of concept
-- Affected platform (macOS, Windows, Linux / Omarchy, or Web viewer) and TailRemote version
-
-I aim to acknowledge reports within 48 hours and coordinate a fix before public disclosure.
-
-## Security Acknowledgments
-
-Thanks to the following community members for responsibly reporting security improvements:
-
-- **v2.3.0**: @ATTILA-KRB, @BenjaminJornet, @gavinmcfall, @imateusdev, @Laertees, @Liam-G, @sancri430-dev, @stilwellj1983, @sudoBrandino
+Use [GitHub Private Vulnerability Reporting](https://github.com/by2314/tailremote-android/security/advisories/new) instead of public issues. Include a reproduction, affected device/Android version, and impact.

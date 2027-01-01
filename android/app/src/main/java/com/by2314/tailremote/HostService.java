@@ -24,11 +24,28 @@ public class HostService extends Service implements NativeBridge.Callback {
     private ScreenEncoder encoder;
     private HostHttpServer httpServer;
     private long rtcPtr;
+    private static volatile int displayWidth = 0;
+    private static volatile int displayHeight = 0;
+    private static volatile int streamWidth = 0;
+    private static volatile int streamHeight = 0;
+    private static volatile boolean capturing = false;
+
+    public static int displayWidth() { return displayWidth; }
+    public static int displayHeight() { return displayHeight; }
+    public static int streamWidth() { return streamWidth; }
+    public static int streamHeight() { return streamHeight; }
+    public static boolean isCapturing() { return capturing; }
+    public static String accessCode() {
+        HostService self = instance;
+        return self == null || self.httpServer == null ? null : self.httpServer.accessCode();
+    }
+    private static volatile HostService instance;
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public void onCreate() {
         super.onCreate();
+        instance = this;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("host", "Remote Host", NotificationManager.IMPORTANCE_LOW));
         Notification n = new Notification.Builder(this, "host")
@@ -64,17 +81,22 @@ public class HostService extends Service implements NativeBridge.Callback {
             WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
             wm.getDefaultDisplay().getRealSize(size);
             int w = size.x, h = size.y;
+            displayWidth = w;
+            displayHeight = h;
             int maxDim = 1280;
             if (Math.max(w, h) > maxDim) {
                 float scale = (float) maxDim / Math.max(w, h);
                 w = Math.round(w * scale) & ~1;
                 h = Math.round(h * scale) & ~1;
             }
+            streamWidth = w;
+            streamHeight = h;
             rtcPtr = NativeBridge.nativeCreate(this);
             if (rtcPtr == 0) throw new IllegalStateException("tailrtc_create failed");
             NativeBridge.nativeSetPreferredCodec(rtcPtr, "H264");
             encoder = new ScreenEncoder(rtcPtr, w, h);
             encoder.start(projection);
+            capturing = true;
             Log.i(TAG, "projection started " + w + "x" + h);
         } catch (Exception e) {
             Log.e(TAG, "startProjection failed", e);
@@ -87,20 +109,13 @@ public class HostService extends Service implements NativeBridge.Callback {
             NativeBridge.nativeSetPreferredCodec(rtcPtr, "H264");
         }
         NativeBridge.nativeSetBitrateLimits(rtcPtr, 500_000, Math.max(2, mbps) * 1_000_000);
-        String[] ips = getHostIps();
+        if (encoder != null) {
+            encoder.setBitrate(Math.max(1, Math.min(20, mbps)) * 1_000_000);
+        }
+        String[] ips = HostHttpServer.localIps().toArray(new String[0]);
         String answer = NativeBridge.nativeHandleOffer(rtcPtr, sdp, ips);
         if (answer == null) throw new IllegalStateException("SDP negotiation failed");
         return new JSONObject().put("sessionID", java.util.UUID.randomUUID().toString()).put("sdp", answer);
-    }
-
-    private static String[] getHostIps() {
-        try {
-            java.lang.reflect.Method m = HostHttpServer.class.getDeclaredMethod("localIps");
-            m.setAccessible(true);
-            @SuppressWarnings("unchecked") java.util.List<String> list = (java.util.List<String>) m.invoke(null);
-            if (!list.isEmpty()) return list.toArray(new String[0]);
-        } catch (Exception ignored) {}
-        return new String[]{"127.0.0.1"};
     }
 
     @Override public void onRequestKeyframe() {
@@ -115,6 +130,7 @@ public class HostService extends Service implements NativeBridge.Callback {
     }
 
     private void stopCapture() {
+        capturing = false;
         if (encoder != null) { encoder.stop(); encoder = null; }
         if (rtcPtr != 0) { NativeBridge.nativeDestroy(rtcPtr); rtcPtr = 0; }
     }
@@ -123,6 +139,7 @@ public class HostService extends Service implements NativeBridge.Callback {
         stopCapture();
         if (projection != null) projection.stop();
         if (httpServer != null) httpServer.stop();
+        instance = null;
         super.onDestroy();
     }
 }
