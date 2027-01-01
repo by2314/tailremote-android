@@ -6,7 +6,8 @@
 
 - Android 宿主端：使用 `MediaProjection` + `MediaCodec` 低延迟抓屏编码，**优先 H.265（HEVC）硬编**（同带宽画质更高），不支持时自动回退 H.264。
 - P2P 传输：复用 `tailrtc`（ICE / DTLS-SRTP / SCTP DataChannel，Mbed TLS 加密）。
-- 低延迟：优先局域网或 Tailscale 直连，查看端可协商码率（动态写入 MediaCodec 目标码率）并请求关键帧。
+- 低延迟：优先局域网或 Tailscale 直连；采用官方 TailVision 式“降码率立即生效、升码率需持续 250ms 证据并按 250 kbps 步进”策略与 video_budget.h 运动期 80% 码率预算；TailRTC playout-delay 内建生效。
+- 实时模式切换：支持 /api/sessions/<id>/stream 不中断连接切换省流/自动码率上限。
 - 远程触控：通过无障碍服务注入点击、**连续实时拖动**（分段 `continueStroke` 衔接）、滑动滚轮、返回/主页/回车/退格，以及查看端输入法文字输入（`ACTION_SET_TEXT`）。
 - 断线重连：每次连接建立独立 `tailrtc` 会话，查看端刷新页面或自动重连不会报 500。
 - 内置网页查看端：另一台 Android 设备用浏览器即可连接，也可部署为原生查看端入口。

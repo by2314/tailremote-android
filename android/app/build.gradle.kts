@@ -20,8 +20,8 @@ android {
         applicationId = "com.by2314.tailremote"
         minSdk = 29
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.2.0"
+        versionCode = 6
+        versionName = "1.2.1"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     signingConfigs {

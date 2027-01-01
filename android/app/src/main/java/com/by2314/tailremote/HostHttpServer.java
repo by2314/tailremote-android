@@ -182,6 +182,20 @@ public class HostHttpServer {
                         send(socket, 500, "application/json",
                                 new JSONObject().put("error", msg).toString().getBytes(StandardCharsets.UTF_8), "");
                     }
+                } else if (path.startsWith("/api/sessions/") && path.endsWith("/stream") && method.equals("POST")) {
+                    try {
+                        JSONObject req = new JSONObject(body);
+                        Integer mbps = null;
+                        if (req.has("maxBitrateMbps") && !req.isNull("maxBitrateMbps")) {
+                            mbps = req.optInt("maxBitrateMbps", 20);
+                        } else if (req.optBoolean("dataSaver", false)) {
+                            mbps = 3;
+                        }
+                        HostService.applyStreamBitrate(mbps);
+                        send(socket, 200, "application/json", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8), "");
+                    } catch (Exception e) {
+                        send(socket, 400, "application/json", "{\"error\":\"bad stream settings\"}".getBytes(StandardCharsets.UTF_8), "");
+                    }
                 } else {
                     send(socket, 200, "application/json", "{}".getBytes(StandardCharsets.UTF_8), "");
                 }

@@ -30,6 +30,8 @@ public class HostService extends Service implements NativeBridge.Callback {
     private volatile long rtcPtr;
     private volatile int maxBitrateBps = 20_000_000;
     private volatile int lastBitrateBps = 0;
+    private int pendingUpBitrate = 0;
+    private long pendingUpSinceMs = 0;
     private static volatile int displayWidth = 0;
     private static volatile int displayHeight = 0;
     private static volatile int streamWidth = 0;
@@ -161,7 +163,7 @@ public class HostService extends Service implements NativeBridge.Callback {
             throw new IllegalStateException("Screen sharing is not started on the host");
         }
         updateDisplayMetrics();
-        int requestedBps = Math.max(1, Math.min(20, mbps)) * 1_000_000;
+        int requestedBps = Math.max(1, Math.min(30, mbps)) * 1_000_000;
         maxBitrateBps = requestedBps;
         lastBitrateBps = requestedBps;
         boolean wantH264 = codec != null && codec.equalsIgnoreCase("H264");
@@ -227,16 +229,58 @@ public class HostService extends Service implements NativeBridge.Callback {
 
     @Override public void onTargetBitrate(int bitrateBps) {
         int clamped = Math.max(300_000, Math.min(maxBitrateBps, bitrateBps));
-        if (lastBitrateBps > 0 && Math.abs(clamped - lastBitrateBps) < 50_000) return;
-        lastBitrateBps = clamped;
+        if (lastBitrateBps <= 0 || clamped < lastBitrateBps) {
+            // Congestion relief is urgent: apply downward changes immediately.
+            pendingUpBitrate = 0;
+            lastBitrateBps = clamped;
+            ScreenEncoder e = encoder;
+            if (e != null) e.setBitrate(clamped);
+            return;
+        }
+        // Upward changes require sustained evidence (TailVision actuator hysteresis).
+        long now = System.currentTimeMillis();
+        if (pendingUpBitrate == 0 || clamped > pendingUpBitrate) {
+            pendingUpBitrate = clamped;
+            pendingUpSinceMs = now;
+            return;
+        }
+        if (now - pendingUpSinceMs >= 250L && pendingUpBitrate - lastBitrateBps >= 100_000) {
+            int stepped = (pendingUpBitrate / 250_000) * 250_000;
+            if (stepped > lastBitrateBps) {
+                lastBitrateBps = stepped;
+                ScreenEncoder e = encoder;
+                if (e != null) e.setBitrate(stepped);
+            }
+            pendingUpBitrate = 0;
+        }
+    }
+
+    public static void applyStreamBitrate(Integer mbpsNullable) {
+        HostService self = instance;
+        if (self != null) self.applyStreamBitrateInternal(mbpsNullable);
+    }
+
+    private synchronized void applyStreamBitrateInternal(Integer mbpsNullable) {
+        int mbps = mbpsNullable == null ? 20 : Math.max(1, Math.min(30, mbpsNullable));
+        maxBitrateBps = mbps * 1_000_000;
+        lastBitrateBps = maxBitrateBps;
+        pendingUpBitrate = 0;
         ScreenEncoder e = encoder;
-        if (e != null) e.setBitrate(clamped);
+        if (e != null) e.setBitrate(maxBitrateBps);
+        if (rtcPtr != 0) NativeBridge.nativeSetBitrateLimits(rtcPtr, 300_000, maxBitrateBps);
     }
 
     @Override public void onInputData(byte[] data) {
         if (data == null || data.length == 0) return;
+        int type = data[0] & 0xff;
+        if (data.length >= 6 && type >= 1 && type <= 4) {
+            // Pointer and wheel updates have no queue hop so position latency stays minimal.
+            TouchService ts = TouchService.instance;
+            if (ts != null) ts.handleBinary(data);
+            return;
+        }
         inputExecutor.execute(() -> {
-            if (data.length >= 6 && (data[0] & 0xff) <= 8) {
+            if (data.length >= 4 && type >= 5 && type <= 7) {
                 TouchService ts = TouchService.instance;
                 if (ts != null) ts.handleBinary(data);
             } else if (new String(data, StandardCharsets.UTF_8).contains("request-keyframe")) {

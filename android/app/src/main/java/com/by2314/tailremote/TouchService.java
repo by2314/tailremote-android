@@ -16,7 +16,7 @@ import java.nio.charset.StandardCharsets;
 
 public class TouchService extends AccessibilityService {
     private static final String TAG = "TouchService";
-    private static final long SEGMENT_MS = 60;
+    private static final long SEGMENT_MS = 35;
     public static volatile TouchService instance;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());

@@ -37,6 +37,8 @@ public class ScreenEncoder {
     private volatile int targetBitrateBps = 20_000_000;
     private volatile boolean keyframeRequested = false;
     private int appliedBitrateBps = 0;
+    private long lastFramePtsUs = 0;
+    private boolean motionReduced = false;
 
     public ScreenEncoder(long rtcPtr, int width, int height, int codecType) {
         this.rtcPtr = rtcPtr;
@@ -128,6 +130,7 @@ public class ScreenEncoder {
                     boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                     boolean config = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
                     long ptsNs = info.presentationTimeUs * 1000L;
+                    updateMotionBudget(info.presentationTimeUs, key, config);
                     // Return the output buffer to MediaCodec before sending over the network.
                     c.releaseOutputBuffer(index, false);
                     index = -1;
@@ -246,10 +249,25 @@ public class ScreenEncoder {
         if (bps > 0) targetBitrateBps = bps;
     }
 
+    private void updateMotionBudget(long ptsUs, boolean key, boolean config) {
+        if (config) return;
+        boolean motion = false;
+        if (!key && lastFramePtsUs > 0 && ptsUs > lastFramePtsUs) {
+            long deltaUs = ptsUs - lastFramePtsUs;
+            // Official tr_video_frame_rate cadence check: intervals <= 2/fps indicate sustained motion.
+            motion = deltaUs <= (2_000_000L / 60);
+        }
+        lastFramePtsUs = ptsUs;
+        motionReduced = motion;
+    }
+
     private void applyPendingControl() {
         MediaCodec c = codec;
         if (c == null || !running) return;
         int target = targetBitrateBps;
+        if (motionReduced && target > 1_200_000) {
+            target = (int) ((target * 4L) / 5L); // tr_video_motion_limit: 4/5 cap for non-key motion frames
+        }
         if (target > 0 && target != appliedBitrateBps) {
             try {
                 Bundle params = new Bundle();

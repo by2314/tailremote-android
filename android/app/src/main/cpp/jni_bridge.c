@@ -118,7 +118,7 @@ Java_com_by2314_tailremote_NativeBridge_nativeCreate(JNIEnv *env, jclass clazz, 
     cfg.on_request_keyframe = on_request_keyframe;
     cfg.on_datachannel_message = on_datachannel_message;
     cfg.on_target_bitrate = on_target_bitrate;
-    cfg.max_bitrate_bps = 20000000;
+    cfg.max_bitrate_bps = 30000000;
     cfg.min_bitrate_bps = 300000;
     cfg.tailscale_only = 0;
     tailrtc_t *rtc = tailrtc_create(&cfg);
