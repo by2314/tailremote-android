@@ -41,6 +41,7 @@ public class HostHttpServer {
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private volatile boolean running;
     private ServerSocket serverSocket;
+    private final java.util.Map<String, long[]> authFailures = new java.util.HashMap<>();
 
     public HostHttpServer(AssetManager assets, OfferHandler offerHandler) {
         this.assets = assets;
@@ -169,7 +170,10 @@ public class HostHttpServer {
                     try {
                         JSONObject req = new JSONObject(body);
                         String sdp = req.optString("sdp", "");
-                        String codec = req.optString("codec", "H264");
+                        String codec = req.optString("codec", "auto");
+                        if (codec.isEmpty() || codec.equalsIgnoreCase("auto")) {
+                            codec = req.optString("preferredCodec", "H265");
+                        }
                         int mbps = req.optInt("maxBitrateMbps", 20);
                         JSONObject ans = offerHandler.handleOffer(sdp, codec, mbps);
                         send(socket, 200, "application/json", ans.toString().getBytes(StandardCharsets.UTF_8), "");
@@ -193,12 +197,20 @@ public class HostHttpServer {
     private void handleAuth(Socket socket, String body) throws Exception {
         try {
             String token = new JSONObject(body).optString("token", "").trim().toUpperCase(Locale.ROOT);
+            String ip = socket.getInetAddress() != null ? socket.getInetAddress().getHostAddress() : "unknown";
+            if (!checkAuthRateLimit(ip)) {
+                send(socket, 429, "application/json",
+                        "{\"authRequired\":true,\"code\":\"auth-rate-limited\",\"error\":\"Too many attempts\"}".getBytes(StandardCharsets.UTF_8), "");
+                return;
+            }
             if (MessageDigest.isEqual(accessCode.getBytes(StandardCharsets.UTF_8),
                     token.getBytes(StandardCharsets.UTF_8))) {
+                clearAuthFailures(ip);
                 String cookie = "Set-Cookie: " + SESSION_COOKIE + "=" + accessCode
                         + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400\r\n";
                 send(socket, 200, "application/json", "{}".getBytes(StandardCharsets.UTF_8), cookie);
             } else {
+                recordAuthFailure(ip);
                 send(socket, 401, "application/json",
                         "{\"authRequired\":true,\"error\":\"Invalid access code\"}".getBytes(StandardCharsets.UTF_8), "");
             }
@@ -206,6 +218,25 @@ public class HostHttpServer {
             send(socket, 400, "application/json",
                     "{\"error\":\"Invalid auth request\"}".getBytes(StandardCharsets.UTF_8), "");
         }
+    }
+
+    private synchronized boolean checkAuthRateLimit(String ip) {
+        long[] rec = authFailures.get(ip);
+        if (rec == null) return true;
+        long now = System.currentTimeMillis();
+        if (now - rec[0] > 60_000L) { authFailures.remove(ip); return true; }
+        return rec[1] < 20L;
+    }
+
+    private synchronized void recordAuthFailure(String ip) {
+        long now = System.currentTimeMillis();
+        long[] rec = authFailures.get(ip);
+        if (rec == null || now - rec[0] > 60_000L) authFailures.put(ip, new long[]{now, 1});
+        else rec[1]++;
+    }
+
+    private synchronized void clearAuthFailures(String ip) {
+        authFailures.remove(ip);
     }
 
     private boolean isAuthorized(String cookieHeader) {
@@ -221,8 +252,9 @@ public class HostHttpServer {
     }
 
     private String statusJson() throws Exception {
-        int w = HostService.displayWidth();
-        int h = HostService.displayHeight();
+        int w = HostService.streamWidth();
+        int h = HostService.streamHeight();
+        boolean hevc = ScreenEncoder.isHevcSupported();
         JSONObject d = new JSONObject();
         d.put("id", "screen").put("name", "Android Screen").put("width", w).put("height", h)
           .put("pixelWidth", w).put("pixelHeight", h).put("primary", true).put("isVirtual", false);
@@ -233,7 +265,8 @@ public class HostHttpServer {
             .put("accessibility", TouchService.instance != null)
             .put("stylus", false).put("sameDevice", false).put("localSettings", true)
             .put("sessionLocked", false).put("connections", 0)
-            .put("codecs", new org.json.JSONArray().put("H264"))
+            .put("codecs", hevc ? new org.json.JSONArray().put("H265").put("H264")
+                                 : new org.json.JSONArray().put("H264"))
             .put("displays", displays)
             .put("update", new JSONObject().put("current", "1.0").put("state", "idle"));
         return root.toString();

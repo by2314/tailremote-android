@@ -7,7 +7,6 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Point;
-import android.hardware.display.DisplayManager;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.IBinder;
@@ -24,39 +23,42 @@ public class HostService extends Service implements NativeBridge.Callback {
     public static final String EXTRA_RESULT_CODE = "resultCode";
     public static final String EXTRA_RESULT_DATA = "resultData";
     private static final String TAG = "HostService";
+    private static final int MAX_STREAM_DIM = 1920;
     private MediaProjection projection;
     private volatile ScreenEncoder encoder;
     private HostHttpServer httpServer;
     private volatile long rtcPtr;
     private volatile int maxBitrateBps = 20_000_000;
     private volatile int lastBitrateBps = 0;
-    private final ExecutorService inputExecutor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "tr-input");
-        t.setDaemon(true);
-        return t;
-    });
     private static volatile int displayWidth = 0;
     private static volatile int displayHeight = 0;
     private static volatile int streamWidth = 0;
     private static volatile int streamHeight = 0;
     private static volatile boolean capturing = false;
+    private static volatile HostService instance;
+
+    private final ExecutorService inputExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "tr-input");
+        t.setDaemon(true);
+        return t;
+    });
 
     public static int displayWidth() { return displayWidth; }
     public static int displayHeight() { return displayHeight; }
-    public static int streamWidth() { return streamWidth; }
-    public static int streamHeight() { return streamHeight; }
+    public static int streamWidth() { return streamWidth > 0 ? streamWidth : displayWidth; }
+    public static int streamHeight() { return streamHeight > 0 ? streamHeight : displayHeight; }
     public static boolean isCapturing() { return capturing; }
     public static String accessCode() {
         HostService self = instance;
         return self == null || self.httpServer == null ? null : self.httpServer.accessCode();
     }
-    private static volatile HostService instance;
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public void onCreate() {
         super.onCreate();
         instance = this;
+        updateDisplayMetrics();
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("host", "Remote Host", NotificationManager.IMPORTANCE_LOW));
         Notification n = new Notification.Builder(this, "host")
@@ -67,6 +69,31 @@ public class HostService extends Service implements NativeBridge.Callback {
         startForeground(1, n);
     }
 
+    private void updateDisplayMetrics() {
+        WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        if (wm == null) return;
+        Point size = new Point();
+        wm.getDefaultDisplay().getRealSize(size);
+        if (size.x > 0 && size.y > 0) {
+            displayWidth = size.x;
+            displayHeight = size.y;
+            if (streamWidth == 0 || streamHeight == 0) {
+                int[] dims = scaledStreamSize(size.x, size.y);
+                streamWidth = dims[0];
+                streamHeight = dims[1];
+            }
+        }
+    }
+
+    private static int[] scaledStreamSize(int w, int h) {
+        if (Math.max(w, h) > MAX_STREAM_DIM) {
+            float scale = (float) MAX_STREAM_DIM / Math.max(w, h);
+            w = Math.max(2, Math.round(w * scale) & ~1);
+            h = Math.max(2, Math.round(h * scale) & ~1);
+        }
+        return new int[]{w, h};
+    }
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (httpServer == null) {
             httpServer = new HostHttpServer(getAssets(), this::createOffer);
@@ -74,6 +101,7 @@ public class HostService extends Service implements NativeBridge.Callback {
         }
         if (intent != null && projection == null) {
             int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
+            @SuppressWarnings("deprecation")
             Intent data = intent.getParcelableExtra(EXTRA_RESULT_DATA);
             if (resultCode != 0 && data != null) startProjection(resultCode, data);
         }
@@ -81,59 +109,120 @@ public class HostService extends Service implements NativeBridge.Callback {
     }
 
     private void startProjection(int resultCode, Intent data) {
-        try {
-            MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-            projection = mpm.getMediaProjection(resultCode, data);
-            if (projection == null) return;
-            projection.registerCallback(new MediaProjection.Callback() {
-                @Override public void onStop() { stopCapture(); }
-            }, null);
-            Point size = new Point();
-            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-            wm.getDefaultDisplay().getRealSize(size);
-            int w = size.x, h = size.y;
-            displayWidth = w;
-            displayHeight = h;
-            int maxDim = 1920;
-            if (Math.max(w, h) > maxDim) {
-                float scale = (float) maxDim / Math.max(w, h);
-                w = Math.round(w * scale) & ~1;
-                h = Math.round(h * scale) & ~1;
+        synchronized (this) {
+            try {
+                MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                MediaProjection mp = mpm.getMediaProjection(resultCode, data);
+                if (mp == null) return;
+                projection = mp;
+                mp.registerCallback(new MediaProjection.Callback() {
+                    @Override public void onStop() { stopCapture(); }
+                }, null);
+                updateDisplayMetrics();
+                ensureRtcSession();
+                int preferred = ScreenEncoder.isHevcSupported() ? ScreenEncoder.CODEC_H265 : ScreenEncoder.CODEC_H264;
+                startEncoder(preferred);
+                Log.i(TAG, "projection started " + streamWidth + "x" + streamHeight + " codec=" + preferred);
+            } catch (Exception e) {
+                Log.e(TAG, "startProjection failed", e);
             }
-            streamWidth = w;
-            streamHeight = h;
-            rtcPtr = NativeBridge.nativeCreate(this);
-            if (rtcPtr == 0) throw new IllegalStateException("tailrtc_create failed");
-            NativeBridge.nativeSetPreferredCodec(rtcPtr, "H264");
-            encoder = new ScreenEncoder(rtcPtr, w, h);
-            encoder.start(projection);
-            capturing = true;
-            Log.i(TAG, "projection started " + w + "x" + h);
-        } catch (Exception e) {
-            Log.e(TAG, "startProjection failed", e);
         }
     }
 
-    private synchronized JSONObject createOffer(String sdp, String codec, int mbps) throws Exception {
+    private void ensureRtcSession() {
         if (rtcPtr == 0) {
             rtcPtr = NativeBridge.nativeCreate(this);
-            NativeBridge.nativeSetPreferredCodec(rtcPtr, "H264");
+            if (rtcPtr != 0) {
+                NativeBridge.nativeSetPreferredCodec(rtcPtr, ScreenEncoder.isHevcSupported() ? "H265" : "H264");
+                NativeBridge.nativeSetBitrateLimits(rtcPtr, 300_000, maxBitrateBps);
+            }
         }
-        int requested = Math.max(1, Math.min(20, mbps)) * 1_000_000;
-        maxBitrateBps = requested;
-        lastBitrateBps = requested;
-        NativeBridge.nativeSetBitrateLimits(rtcPtr, 300_000, requested);
-        if (encoder != null) {
-            encoder.setBitrate(requested);
+    }
+
+    private void startEncoder(int codecType) throws Exception {
+        startEncoderOnSession(rtcPtr, codecType);
+    }
+
+    private void startEncoderOnSession(long sessionPtr, int codecType) throws Exception {
+        if (encoder != null) { encoder.stop(); encoder = null; }
+        if (projection == null) return;
+        int[] dims = scaledStreamSize(displayWidth, displayHeight);
+        streamWidth = dims[0];
+        streamHeight = dims[1];
+        ScreenEncoder e = new ScreenEncoder(sessionPtr, streamWidth, streamHeight, codecType);
+        e.setBitrate(maxBitrateBps);
+        e.start(projection);
+        encoder = e;
+        capturing = true;
+    }
+
+    private synchronized JSONObject createOffer(String sdp, String codec, int mbps) throws Exception {
+        if (projection == null) {
+            throw new IllegalStateException("Screen sharing is not started on the host");
         }
+        updateDisplayMetrics();
+        int requestedBps = Math.max(1, Math.min(20, mbps)) * 1_000_000;
+        maxBitrateBps = requestedBps;
+        lastBitrateBps = requestedBps;
+        boolean wantH264 = codec != null && codec.equalsIgnoreCase("H264");
+        boolean preferH265 = ScreenEncoder.isHevcSupported() && !wantH264;
+
+        // TailRTC rejects a second handle_offer on the same instance; recreate per new viewer/reconnect.
+        ScreenEncoder oldEnc = encoder;
+        if (oldEnc != null) oldEnc.setRtcPtr(0);
+        if (rtcPtr != 0) {
+            NativeBridge.nativeDestroy(rtcPtr);
+            rtcPtr = 0;
+        }
+
+        String answer = null;
         String[] ips = HostHttpServer.localIps().toArray(new String[0]);
-        String answer = NativeBridge.nativeHandleOffer(rtcPtr, sdp, ips);
-        if (answer == null) throw new IllegalStateException("SDP negotiation failed");
+
+        String[] prefsToTry = preferH265 ? new String[]{"H265", "H264"} : new String[]{"H264"};
+        Exception lastError = null;
+        for (String pref : prefsToTry) {
+            long newRtc = NativeBridge.nativeCreate(this);
+            if (newRtc == 0) break;
+            NativeBridge.nativeSetPreferredCodec(newRtc, pref);
+            NativeBridge.nativeSetBitrateLimits(newRtc, 300_000, requestedBps);
+            String candidateAnswer = NativeBridge.nativeHandleOffer(newRtc, sdp, ips);
+            if (candidateAnswer == null) {
+                NativeBridge.nativeDestroy(newRtc);
+                continue;
+            }
+            int negotiated = NativeBridge.nativeGetNegotiatedCodec(newRtc);
+            try {
+                ScreenEncoder current = encoder;
+                if (current == null || current.getCodecType() != negotiated) {
+                    if (current != null) { current.stop(); encoder = null; }
+                    startEncoderOnSession(newRtc, negotiated);
+                } else {
+                    current.setRtcPtr(newRtc);
+                    current.setBitrate(requestedBps);
+                    current.requestKeyframe();
+                }
+                rtcPtr = newRtc;
+                answer = candidateAnswer;
+                break;
+            } catch (Exception ex) {
+                Log.w(TAG, "session setup failed for codec " + pref, ex);
+                lastError = ex;
+                if (encoder != null) { encoder.stop(); encoder = null; }
+                NativeBridge.nativeDestroy(newRtc);
+            }
+        }
+        if (answer == null) {
+            throw new IllegalStateException(lastError != null
+                    ? ("Encoder/session error: " + lastError.getMessage())
+                    : "SDP negotiation failed");
+        }
+
         return new JSONObject().put("sessionID", java.util.UUID.randomUUID().toString()).put("sdp", answer);
     }
 
     @Override public void onRequestKeyframe() {
-        if (encoder != null) encoder.requestKeyframe();
+        ScreenEncoder e = encoder;
+        if (e != null) e.requestKeyframe();
     }
 
     @Override public void onTargetBitrate(int bitrateBps) {
@@ -157,15 +246,17 @@ public class HostService extends Service implements NativeBridge.Callback {
     }
 
     private void stopCapture() {
-        capturing = false;
-        if (encoder != null) { encoder.stop(); encoder = null; }
-        if (rtcPtr != 0) { NativeBridge.nativeDestroy(rtcPtr); rtcPtr = 0; }
+        synchronized (this) {
+            capturing = false;
+            if (encoder != null) { encoder.stop(); encoder = null; }
+            if (rtcPtr != 0) { NativeBridge.nativeDestroy(rtcPtr); rtcPtr = 0; }
+        }
     }
 
     @Override public void onDestroy() {
         stopCapture();
-        if (projection != null) projection.stop();
-        if (httpServer != null) httpServer.stop();
+        if (projection != null) { try { projection.stop(); } catch (Exception ignored) {} projection = null; }
+        if (httpServer != null) { httpServer.stop(); httpServer = null; }
         inputExecutor.shutdownNow();
         instance = null;
         super.onDestroy();

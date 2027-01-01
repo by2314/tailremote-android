@@ -2,8 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include <android/log.h>
 #include <pthread.h>
+#include <android/log.h>
 #include "tailrtc.h"
 
 #define TAG "TailRemoteJNI"
@@ -88,14 +88,14 @@ JNIEXPORT jlong JNICALL
 Java_com_by2314_tailremote_NativeBridge_nativeCreate(JNIEnv *env, jclass clazz, jobject callback) {
     (void)clazz;
     pthread_mutex_lock(&g_mutex);
-    if (g_ctx) {
-        if (g_ctx->cb) (*env)->DeleteGlobalRef(env, g_ctx->cb);
-        free(g_ctx);
-        g_ctx = NULL;
-    }
+    jni_ctx_t *prev = g_ctx;
+    g_ctx = NULL;
     pthread_mutex_unlock(&g_mutex);
-    tailrtc_config_t cfg;
-    memset(&cfg, 0, sizeof(cfg));
+    if (prev) {
+        if (prev->cb) (*env)->DeleteGlobalRef(env, prev->cb);
+        free(prev);
+    }
+
     jni_ctx_t *ctx = (jni_ctx_t *)calloc(1, sizeof(jni_ctx_t));
     if (!ctx) return 0;
     (*env)->GetJavaVM(env, &ctx->jvm);
@@ -111,6 +111,9 @@ Java_com_by2314_tailremote_NativeBridge_nativeCreate(JNIEnv *env, jclass clazz, 
         free(ctx);
         return 0;
     }
+
+    tailrtc_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
     cfg.user_data = ctx;
     cfg.on_request_keyframe = on_request_keyframe;
     cfg.on_datachannel_message = on_datachannel_message;
@@ -135,15 +138,16 @@ JNIEXPORT void JNICALL
 Java_com_by2314_tailremote_NativeBridge_nativeDestroy(JNIEnv *env, jclass clazz, jlong ptr) {
     (void)clazz;
     if (!ptr) return;
-    /* Stop the I/O thread before taking the callback lock; callbacks may be in flight. */
+    /* Stop and join the I/O thread BEFORE touching g_ctx so in-flight callbacks finish. */
     tailrtc_destroy((tailrtc_t *)(intptr_t)ptr);
     pthread_mutex_lock(&g_mutex);
-    if (g_ctx) {
-        if (g_ctx->cb) (*env)->DeleteGlobalRef(env, g_ctx->cb);
-        free(g_ctx);
-        g_ctx = NULL;
-    }
+    jni_ctx_t *ctx = g_ctx;
+    g_ctx = NULL;
     pthread_mutex_unlock(&g_mutex);
+    if (ctx) {
+        if (ctx->cb) (*env)->DeleteGlobalRef(env, ctx->cb);
+        free(ctx);
+    }
 }
 
 JNIEXPORT jstring JNICALL
@@ -152,8 +156,12 @@ Java_com_by2314_tailremote_NativeBridge_nativeHandleOffer(JNIEnv *env, jclass cl
     if (!ptr || !offerSdp) return NULL;
     const char *sdp = (*env)->GetStringUTFChars(env, offerSdp, NULL);
     jsize n = hostIps ? (*env)->GetArrayLength(env, hostIps) : 0;
-    const char **ips = (const char **)calloc(n > 0 ? (size_t)n : 1, sizeof(char *));
-    jstring *jstrs = (jstring *)calloc(n > 0 ? (size_t)n : 1, sizeof(jstring));
+    if (n <= 0) {
+        if (sdp) (*env)->ReleaseStringUTFChars(env, offerSdp, sdp);
+        return NULL;
+    }
+    const char **ips = (const char **)calloc((size_t)n, sizeof(char *));
+    jstring *jstrs = (jstring *)calloc((size_t)n, sizeof(jstring));
     for (jsize i = 0; i < n; i++) {
         jstrs[i] = (jstring)(*env)->GetObjectArrayElement(env, hostIps, i);
         if (jstrs[i]) ips[i] = (*env)->GetStringUTFChars(env, jstrs[i], NULL);
@@ -192,22 +200,51 @@ Java_com_by2314_tailremote_NativeBridge_nativeSetBitrateLimits(JNIEnv *env, jcla
 }
 
 JNIEXPORT jint JNICALL
-Java_com_by2314_tailremote_NativeBridge_nativeSendVideoFrame(JNIEnv *env, jclass clazz, jlong ptr, jbyteArray data, jint len, jboolean isKeyframe, jlong ptsNs) {
+Java_com_by2314_tailremote_NativeBridge_nativeSendVideoFrame(JNIEnv *env, jclass clazz, jlong ptr,
+        jbyteArray data, jint len, jboolean isKeyframe, jlong ptsNs, jint codec,
+        jbyteArray vps, jbyteArray sps, jbyteArray pps) {
     (void)clazz;
     if (!ptr || !data || len <= 0) return -1;
     jbyte *buf = (*env)->GetByteArrayElements(env, data, NULL);
     if (!buf) return -1;
+
+    jbyte *vb = NULL, *sb = NULL, *pb = NULL;
+    jsize vlen = 0, slen = 0, plen = 0;
+    if (isKeyframe) {
+        if (vps) { vb = (*env)->GetByteArrayElements(env, vps, NULL); vlen = (*env)->GetArrayLength(env, vps); }
+        if (sps) { sb = (*env)->GetByteArrayElements(env, sps, NULL); slen = (*env)->GetArrayLength(env, sps); }
+        if (pps) { pb = (*env)->GetByteArrayElements(env, pps, NULL); plen = (*env)->GetArrayLength(env, pps); }
+    }
+
     tailrtc_video_frame_t f;
     memset(&f, 0, sizeof(f));
-    f.codec = TAILRTC_CODEC_H264;
+    f.codec = codec == 1 ? TAILRTC_CODEC_H265 : TAILRTC_CODEC_H264;
     f.data = (const uint8_t *)buf;
     f.len = (size_t)len;
     f.is_avcc = 1;
-    f.rtp_timestamp_90khz = (uint32_t)(((uint64_t)ptsNs / 1000000ULL) * 90ULL);
+    f.rtp_timestamp_90khz = (uint32_t)(((uint64_t)ptsNs * 9ULL) / 100000ULL);
     f.is_keyframe = isKeyframe ? 1 : 0;
+    f.vps = (const uint8_t *)vb; f.vps_len = vb ? (size_t)vlen : 0;
+    f.sps = (const uint8_t *)sb; f.sps_len = sb ? (size_t)slen : 0;
+    f.pps = (const uint8_t *)pb; f.pps_len = pb ? (size_t)plen : 0;
+
     int rc = tailrtc_send_video_frame_ex((tailrtc_t *)(intptr_t)ptr, &f);
+
     (*env)->ReleaseByteArrayElements(env, data, buf, JNI_ABORT);
+    if (vb && vps) (*env)->ReleaseByteArrayElements(env, vps, vb, JNI_ABORT);
+    if (sb && sps) (*env)->ReleaseByteArrayElements(env, sps, sb, JNI_ABORT);
+    if (pb && pps) (*env)->ReleaseByteArrayElements(env, pps, pb, JNI_ABORT);
     return rc;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_by2314_tailremote_NativeBridge_nativeGetNegotiatedCodec(JNIEnv *env, jclass clazz, jlong ptr) {
+    (void)env; (void)clazz;
+    if (!ptr) return 0;
+    tailrtc_stats_t s;
+    memset(&s, 0, sizeof(s));
+    tailrtc_get_stats((tailrtc_t *)(intptr_t)ptr, &s);
+    return (jint)s.negotiated_codec;
 }
 
 JNIEXPORT jobjectArray JNICALL

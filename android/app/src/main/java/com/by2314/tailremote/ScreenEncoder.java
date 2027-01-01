@@ -4,6 +4,7 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.media.projection.MediaProjection;
 import android.os.Bundle;
@@ -11,35 +12,65 @@ import android.util.Log;
 import android.view.Surface;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class ScreenEncoder {
+    public static final int CODEC_H264 = 0;
+    public static final int CODEC_H265 = 1;
     private static final String TAG = "ScreenEncoder";
-    private final long rtcPtr;
+    private volatile long rtcPtr;
     private final int width;
     private final int height;
+    private final int codecType;
     private volatile MediaCodec codec;
     private VirtualDisplay virtualDisplay;
     private Surface surface;
     private volatile boolean running;
     private Thread drainThread;
-    private byte[] csd0;
-    private byte[] csd1;
-    private byte[] frameBuffer = new byte[256 * 1024];
-    private byte[] keyBuffer = new byte[256 * 1024 + 512];
+    private volatile byte[] vps;
+    private volatile byte[] sps;
+    private volatile byte[] pps;
+    private byte[] frameBuffer = new byte[512 * 1024];
     private final AtomicLong frameCount = new AtomicLong();
     private volatile int targetBitrateBps = 20_000_000;
     private volatile boolean keyframeRequested = false;
     private int appliedBitrateBps = 0;
 
-    public ScreenEncoder(long rtcPtr, int width, int height) {
+    public ScreenEncoder(long rtcPtr, int width, int height, int codecType) {
         this.rtcPtr = rtcPtr;
         this.width = width;
         this.height = height;
+        this.codecType = codecType;
+    }
+
+    public int getCodecType() { return codecType; }
+    public void setRtcPtr(long ptr) { this.rtcPtr = ptr; }
+
+    public static boolean isHevcSupported() {
+        try {
+            MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+            for (MediaCodecInfo info : list.getCodecInfos()) {
+                if (!info.isEncoder()) continue;
+                for (String type : info.getSupportedTypes()) {
+                    if (type.equalsIgnoreCase(MediaFormat.MIMETYPE_VIDEO_HEVC)) {
+                        MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
+                        for (int cf : caps.colorFormats) {
+                            if (cf == MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) return true;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "HEVC probe failed", e);
+        }
+        return false;
     }
 
     public void start(MediaProjection projection) throws Exception {
-        MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
+        String mime = codecType == CODEC_H265 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
+        MediaFormat format = MediaFormat.createVideoFormat(mime, width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, 20_000_000);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
@@ -50,10 +81,10 @@ public class ScreenEncoder {
         try { format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0); } catch (Exception ignored) {}
         try { format.setInteger(MediaFormat.KEY_PRIORITY, 0); } catch (Exception ignored) {}
 
-        codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        codec = MediaCodec.createEncoderByType(mime);
         try {
             MediaCodecInfo.CodecCapabilities caps = codec.getCodecInfo()
-                    .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC);
+                    .getCapabilitiesForType(mime);
             if (caps.getEncoderCapabilities().isBitrateModeSupported(
                     MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)) {
                 format.setInteger(MediaFormat.KEY_BITRATE_MODE,
@@ -70,7 +101,7 @@ public class ScreenEncoder {
         running = true;
         drainThread = new Thread(this::drainLoop, "tr-encoder-drain");
         drainThread.start();
-        Log.i(TAG, "encoder started " + width + "x" + height);
+        Log.i(TAG, "encoder started " + width + "x" + height + " codec=" + (codecType == CODEC_H265 ? "H265" : "H264"));
     }
 
     private void drainLoop() {
@@ -78,15 +109,15 @@ public class ScreenEncoder {
         while (running) {
             try {
                 applyPendingControl();
-                int index = codec.dequeueOutputBuffer(info, 10_000);
+                MediaCodec c = codec;
+                if (c == null) break;
+                int index = c.dequeueOutputBuffer(info, 10_000);
                 if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    MediaFormat fmt = codec.getOutputFormat();
-                    csd0 = readCsd(fmt.getByteBuffer("csd-0"));
-                    csd1 = readCsd(fmt.getByteBuffer("csd-1"));
+                    readParameterSets(c.getOutputFormat());
                     continue;
                 }
                 if (index < 0) continue;
-                ByteBuffer buf = codec.getOutputBuffer(index);
+                ByteBuffer buf = c.getOutputBuffer(index);
                 if (buf != null && info.size > 0) {
                     buf.position(info.offset);
                     buf.limit(info.offset + info.size);
@@ -98,58 +129,112 @@ public class ScreenEncoder {
                     boolean config = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
                     long ptsNs = info.presentationTimeUs * 1000L;
                     // Return the output buffer to MediaCodec before sending over the network.
-                    codec.releaseOutputBuffer(index, false);
+                    c.releaseOutputBuffer(index, false);
                     index = -1;
-                    if (!config) {
-                        if (key && (csd0 != null || csd1 != null)) {
-                            int off = 0;
-                            off = writeAvcc(keyBuffer, off, csd0);
-                            off = writeAvcc(keyBuffer, off, csd1);
-                            if (keyBuffer.length < off + info.size) {
-                                keyBuffer = new byte[off + info.size];
-                                off = 0;
-                                off = writeAvcc(keyBuffer, off, csd0);
-                                off = writeAvcc(keyBuffer, off, csd1);
-                            }
-                            System.arraycopy(frameBuffer, 0, keyBuffer, off, info.size);
-                            NativeBridge.nativeSendVideoFrame(rtcPtr, keyBuffer, off + info.size, true, ptsNs);
-                        } else {
-                            NativeBridge.nativeSendVideoFrame(rtcPtr, frameBuffer, info.size, key, ptsNs);
+                    if (config) {
+                        readParameterSetsFromBytes(frameBuffer, info.size);
+                    } else if (running) {
+                        long ptr = rtcPtr;
+                        if (ptr != 0) {
+                            byte[] svps = key ? vps : null;
+                            byte[] ssps = key ? sps : null;
+                            byte[] spps = key ? pps : null;
+                            NativeBridge.nativeSendVideoFrame(ptr, frameBuffer, info.size, key, ptsNs, codecType, svps, ssps, spps);
+                            frameCount.incrementAndGet();
                         }
-                        frameCount.incrementAndGet();
                     }
                 }
-                if (index >= 0) codec.releaseOutputBuffer(index, false);
+                if (index >= 0) c.releaseOutputBuffer(index, false);
             } catch (Exception e) {
                 if (running) Log.e(TAG, "drain error", e);
             }
         }
     }
 
-    private static int writeAvcc(byte[] out, int off, byte[] nal) {
-        if (nal == null || nal.length == 0) return off;
-        out[off] = (byte) ((nal.length >>> 24) & 0xff);
-        out[off + 1] = (byte) ((nal.length >>> 16) & 0xff);
-        out[off + 2] = (byte) ((nal.length >>> 8) & 0xff);
-        out[off + 3] = (byte) (nal.length & 0xff);
-        System.arraycopy(nal, 0, out, off + 4, nal.length);
-        return off + 4 + nal.length;
+    private void readParameterSets(MediaFormat fmt) {
+        byte[] c0 = readCsdRaw(fmt.getByteBuffer("csd-0"));
+        byte[] c1 = readCsdRaw(fmt.getByteBuffer("csd-1"));
+        List<byte[]> nals = new ArrayList<>();
+        if (c0 != null) splitNals(c0, nals);
+        if (c1 != null) splitNals(c1, nals);
+        assignParameterNals(nals);
     }
 
-    private static byte[] readCsd(ByteBuffer buffer) {
+    private void readParameterSetsFromBytes(byte[] data, int len) {
+        byte[] copy = new byte[len];
+        System.arraycopy(data, 0, copy, 0, len);
+        List<byte[]> nals = new ArrayList<>();
+        splitNals(copy, nals);
+        assignParameterNals(nals);
+    }
+
+    private void assignParameterNals(List<byte[]> nals) {
+        for (byte[] n : nals) {
+            if (n.length == 0) continue;
+            if (codecType == CODEC_H265) {
+                int nalType = (n[0] >>> 1) & 0x3f;
+                if (nalType == 32) vps = n;
+                else if (nalType == 33) sps = n;
+                else if (nalType == 34) pps = n;
+            } else {
+                int nalType = n[0] & 0x1f;
+                if (nalType == 7) sps = n;
+                else if (nalType == 8) pps = n;
+            }
+        }
+    }
+
+    private static void splitNals(byte[] raw, List<byte[]> out) {
+        int n = raw.length;
+        int i = 0;
+        // Annex B start-code delimited
+        boolean annexB = false;
+        for (int k = 0; k + 3 <= n; k++) {
+            if (raw[k] == 0 && raw[k + 1] == 0 && (raw[k + 2] == 1 || (k + 4 <= n && raw[k + 2] == 0 && raw[k + 3] == 1))) {
+                annexB = true; break;
+            }
+        }
+        if (annexB) {
+            while (i < n) {
+                while (i + 2 < n && !(raw[i] == 0 && raw[i + 1] == 0)) i++;
+                int start = -1;
+                if (i + 3 <= n && raw[i] == 0 && raw[i + 1] == 0 && raw[i + 2] == 1) start = i + 3;
+                else if (i + 4 <= n && raw[i] == 0 && raw[i + 1] == 0 && raw[i + 2] == 0 && raw[i + 3] == 1) start = i + 4;
+                else break;
+                int end = start;
+                while (end < n) {
+                    if (end + 3 <= n && raw[end] == 0 && raw[end + 1] == 0 && raw[end + 2] == 1) break;
+                    if (end + 4 <= n && raw[end] == 0 && raw[end + 1] == 0 && raw[end + 2] == 0 && raw[end + 3] == 1) break;
+                    end++;
+                }
+                while (end > start && raw[end - 1] == 0) end--;
+                if (end > start) {
+                    byte[] nal = new byte[end - start];
+                    System.arraycopy(raw, start, nal, 0, nal.length);
+                    out.add(nal);
+                }
+                i = end;
+            }
+            return;
+        }
+        // AVCC length-prefixed
+        while (i + 4 <= n) {
+            int len = ((raw[i] & 0xff) << 24) | ((raw[i + 1] & 0xff) << 16) | ((raw[i + 2] & 0xff) << 8) | (raw[i + 3] & 0xff);
+            i += 4;
+            if (len <= 0 || i + len > n) break;
+            byte[] nal = new byte[len];
+            System.arraycopy(raw, i, nal, 0, len);
+            out.add(nal);
+            i += len;
+        }
+        if (out.isEmpty() && n > 0) out.add(raw);
+    }
+
+    private static byte[] readCsdRaw(ByteBuffer buffer) {
         if (buffer == null) return null;
         ByteBuffer dup = buffer.duplicate();
         byte[] raw = new byte[dup.remaining()];
         dup.get(raw);
-        if (raw.length > 4 && raw[0] == 0 && raw[1] == 0 && raw[2] == 0 && raw[3] == 1) {
-            return java.util.Arrays.copyOfRange(raw, 4, raw.length);
-        }
-        if (raw.length > 3 && raw[0] == 0 && raw[1] == 0 && raw[2] == 1) {
-            return java.util.Arrays.copyOfRange(raw, 3, raw.length);
-        }
-        if (raw.length > 4 && raw[0] == 0 && raw[1] == 0 && (raw[4] & 0x1f) != 0) {
-            return java.util.Arrays.copyOfRange(raw, 4, raw.length);
-        }
         return raw;
     }
 

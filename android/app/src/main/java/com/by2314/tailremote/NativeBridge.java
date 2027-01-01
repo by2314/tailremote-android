@@ -12,6 +12,8 @@ public class NativeBridge {
     public static native String nativeHandleOffer(long ptr, String sdp, String[] ips);
     public static native void nativeSetPreferredCodec(long ptr, String codec);
     public static native void nativeSetBitrateLimits(long ptr, int minBps, int maxBps);
-    public static native int nativeSendVideoFrame(long ptr, byte[] data, int len, boolean key, long ptsNs);
+    public static native int nativeSendVideoFrame(long ptr, byte[] data, int len, boolean key, long ptsNs,
+                                                  int codec, byte[] vps, byte[] sps, byte[] pps);
+    public static native int nativeGetNegotiatedCodec(long ptr);
     public static native String[] nativeGetStats(long ptr);
 }
