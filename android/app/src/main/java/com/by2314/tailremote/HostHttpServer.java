@@ -41,6 +41,7 @@ public class HostHttpServer {
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private volatile boolean running;
     private ServerSocket serverSocket;
+    public static volatile boolean authEnabled = false;
     private final java.util.Map<String, long[]> authFailures = new java.util.HashMap<>();
 
     public HostHttpServer(AssetManager assets, OfferHandler offerHandler) {
@@ -85,26 +86,82 @@ public class HostHttpServer {
     }
 
     public static String localIp() {
-        try {
-            List<String> ips = localIps();
-            return ips.isEmpty() ? "127.0.0.1" : ips.get(0);
-        } catch (Exception e) { return "127.0.0.1"; }
+        List<String> ips = localIps();
+        return ips.isEmpty() ? "127.0.0.1" : ips.get(0);
     }
 
-    public static List<String> localIps() {
+    private static boolean isCellularIface(String name) {
+        if (name == null) return false;
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("wwan")
+                || n.startsWith("pdp") || n.startsWith("iwlan") || n.startsWith("clat");
+    }
+
+    private static boolean isTunnelIface(String name) {
+        if (name == null) return false;
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.startsWith("tun") || n.contains("tailscale") || n.startsWith("wg");
+    }
+
+    private static boolean isTailscaleRange(String ip) {
+        if (ip == null) return false;
+        String[] p = ip.split("\\.");
+        if (p.length != 4) return false;
+        try {
+            int a = Integer.parseInt(p[0]);
+            int b = Integer.parseInt(p[1]);
+            return a == 100 && b >= 64 && b <= 127;
+        } catch (Exception e) { return false; }
+    }
+
+    private static boolean isLanRange(String ip) {
+        if (ip == null) return false;
+        if (ip.startsWith("192.168.")) return true;
+        if (ip.startsWith("10.")) return true;
+        if (ip.startsWith("172.")) {
+            try { int second = Integer.parseInt(ip.split("\\.")[1]); return second >= 16 && second <= 31; }
+            catch (Exception ignored) { return false; }
+        }
+        return false;
+    }
+
+    private static List<String> collect(boolean tailscaleOnly) {
         List<String> out = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces != null && interfaces.hasMoreElements()) {
                 NetworkInterface ni = interfaces.nextElement();
+                String name = ni.getName() == null ? "" : ni.getName();
                 if (!ni.isUp() || ni.isLoopback()) continue;
+                boolean cell = isCellularIface(name);
+                boolean isTun = isTunnelIface(name);
+                if (tailscaleOnly && cell && !isTun) continue;
+                if (!tailscaleOnly && cell) continue;
                 Enumeration<InetAddress> addrs = ni.getInetAddresses();
                 while (addrs.hasMoreElements()) {
                     InetAddress a = addrs.nextElement();
-                    if (a instanceof Inet4Address && !a.isLoopbackAddress()) out.add(a.getHostAddress());
+                    if (!(a instanceof Inet4Address) || a.isLoopbackAddress() || a.isLinkLocalAddress()) continue;
+                    String ip = a.getHostAddress();
+                    if (ip == null || ip.equals("0.0.0.0")) continue;
+                    if (tailscaleOnly) {
+                        if ((isTailscaleRange(ip) || (isTun && !isLanRange(ip))) && !out.contains(ip)) out.add(ip);
+                    } else if (isLanRange(ip) && !isTailscaleRange(ip) && !out.contains(ip)) {
+                        out.add(ip);
+                    }
                 }
             }
         } catch (Exception ignored) {}
+        return out;
+    }
+
+    public static List<String> tailscaleIps() { return collect(true); }
+
+    public static List<String> lanIps() { return collect(false); }
+
+    public static List<String> localIps() {
+        List<String> out = new ArrayList<>();
+        for (String ip : tailscaleIps()) if (!out.contains(ip)) out.add(ip);
+        for (String ip : lanIps()) if (!out.contains(ip)) out.add(ip);
         return out;
     }
 
@@ -146,8 +203,9 @@ public class HostHttpServer {
                 for (int i = 0; i < read; i++) bodyBytes[i] = (byte) buf[i];
             }
             String body = new String(bodyBytes, StandardCharsets.UTF_8);
+            String query = "";
             int q = path.indexOf('?');
-            if (q >= 0) path = path.substring(0, q);
+            if (q >= 0) { query = path.substring(q + 1); path = path.substring(0, q); }
 
             if (method.equals("OPTIONS")) {
                 send(socket, 200, "application/json", "{}".getBytes(StandardCharsets.UTF_8), "");
@@ -158,7 +216,7 @@ public class HostHttpServer {
                 return;
             }
             if (path.startsWith("/api/")) {
-                if (!isAuthorized(cookieHeader)) {
+                if (authEnabled && !isAuthorized(cookieHeader) && !isValidCode(queryParam(query, "code"))) {
                     send(socket, 401, "application/json",
                             "{\"authRequired\":true,\"error\":\"Access code required\"}".getBytes(StandardCharsets.UTF_8), "");
                     return;
@@ -201,7 +259,7 @@ public class HostHttpServer {
                 }
                 return;
             }
-            serveAsset(socket, path);
+            serveAsset(socket, path, isValidCode(queryParam(query, "code")) || isValidCode(queryParam(query, "token")));
         } catch (Exception ignored) {
         } finally {
             try { socket.close(); } catch (Exception ignored) {}
@@ -253,6 +311,24 @@ public class HostHttpServer {
         authFailures.remove(ip);
     }
 
+    private boolean isValidCode(String code) {
+        if (code == null || code.isEmpty()) return false;
+        return MessageDigest.isEqual(accessCode.getBytes(StandardCharsets.UTF_8),
+                code.trim().toUpperCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String queryParam(String query, String key) {
+        if (query == null || query.isEmpty()) return null;
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && pair.substring(0, eq).equals(key)) {
+                try { return java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8"); }
+                catch (Exception e) { return pair.substring(eq + 1); }
+            }
+        }
+        return null;
+    }
+
     private boolean isAuthorized(String cookieHeader) {
         if (cookieHeader == null || cookieHeader.isEmpty()) return false;
         for (String part : cookieHeader.split(";")) {
@@ -286,7 +362,7 @@ public class HostHttpServer {
         return root.toString();
     }
 
-    private void serveAsset(Socket socket, String path) throws Exception {
+    private void serveAsset(Socket socket, String path, boolean cookieOk) throws Exception {
         String rel = path.equals("/") ? "index.html" : path.substring(1);
         if (rel.contains("..") || rel.startsWith("/")) { send(socket, 403, "text/plain", new byte[0], ""); return; }
         try (InputStream in = assets.open("viewer/" + rel)) {
@@ -301,7 +377,8 @@ public class HostHttpServer {
                         .replace("</head>", "<script>window.__TAILREMOTE_I18N_BASE__='/i18n';</script></head>");
                 data = html.getBytes(StandardCharsets.UTF_8);
             }
-            send(socket, 200, mime(rel), data, "");
+            String extra = cookieOk ? ("Set-Cookie: " + SESSION_COOKIE + "=" + accessCode + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400\r\n") : "";
+            send(socket, 200, mime(rel), data, extra);
         } catch (Exception e) {
             send(socket, 404, "application/json", "{\"error\":\"not found\"}".getBytes(StandardCharsets.UTF_8), "");
         }

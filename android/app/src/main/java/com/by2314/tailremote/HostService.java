@@ -37,6 +37,8 @@ public class HostService extends Service implements NativeBridge.Callback {
     private static volatile int streamWidth = 0;
     private static volatile int streamHeight = 0;
     private static volatile boolean capturing = false;
+    private static volatile boolean httpRunning = false;
+    public static boolean isHttpRunning() { return httpRunning; }
     private static volatile HostService instance;
 
     private final ExecutorService inputExecutor = Executors.newSingleThreadExecutor(r -> {
@@ -100,6 +102,7 @@ public class HostService extends Service implements NativeBridge.Callback {
         if (httpServer == null) {
             httpServer = new HostHttpServer(getAssets(), this::createOffer);
             httpServer.start();
+            httpRunning = true;
         }
         if (intent != null && projection == null) {
             int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
@@ -301,6 +304,7 @@ public class HostService extends Service implements NativeBridge.Callback {
         stopCapture();
         if (projection != null) { try { projection.stop(); } catch (Exception ignored) {} projection = null; }
         if (httpServer != null) { httpServer.stop(); httpServer = null; }
+        httpRunning = false;
         inputExecutor.shutdownNow();
         instance = null;
         super.onDestroy();
