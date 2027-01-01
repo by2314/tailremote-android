@@ -232,7 +232,7 @@ public class HostHttpServer {
                         if (codec.isEmpty() || codec.equalsIgnoreCase("auto")) {
                             codec = req.optString("preferredCodec", "H265");
                         }
-                        int mbps = req.optInt("maxBitrateMbps", 20);
+                        int mbps = req.optInt("maxBitrateMbps", 12);
                         JSONObject ans = offerHandler.handleOffer(sdp, codec, mbps);
                         send(socket, 200, "application/json", ans.toString().getBytes(StandardCharsets.UTF_8), "");
                     } catch (Exception e) {
@@ -245,7 +245,7 @@ public class HostHttpServer {
                         JSONObject req = new JSONObject(body);
                         Integer mbps = null;
                         if (req.has("maxBitrateMbps") && !req.isNull("maxBitrateMbps")) {
-                            mbps = req.optInt("maxBitrateMbps", 20);
+                            mbps = req.optInt("maxBitrateMbps", 12);
                         } else if (req.optBoolean("dataSaver", false)) {
                             mbps = 3;
                         }

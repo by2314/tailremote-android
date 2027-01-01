@@ -23,15 +23,15 @@ public class HostService extends Service implements NativeBridge.Callback {
     public static final String EXTRA_RESULT_CODE = "resultCode";
     public static final String EXTRA_RESULT_DATA = "resultData";
     private static final String TAG = "HostService";
-    private static final int MAX_STREAM_DIM = 1920;
+    private static volatile int maxStreamDim = 1280;
     private MediaProjection projection;
     private volatile ScreenEncoder encoder;
     private HostHttpServer httpServer;
     private volatile long rtcPtr;
-    private volatile int maxBitrateBps = 20_000_000;
+    public static volatile boolean hdMode = false;
+    public static void setHdMode(boolean hd) { hdMode = hd; maxStreamDim = hd ? 1920 : 1280; }
+    private volatile int maxBitrateBps = 12_000_000;
     private volatile int lastBitrateBps = 0;
-    private int pendingUpBitrate = 0;
-    private long pendingUpSinceMs = 0;
     private static volatile int displayWidth = 0;
     private static volatile int displayHeight = 0;
     private static volatile int streamWidth = 0;
@@ -52,6 +52,11 @@ public class HostService extends Service implements NativeBridge.Callback {
     public static int streamWidth() { return streamWidth > 0 ? streamWidth : displayWidth; }
     public static int streamHeight() { return streamHeight > 0 ? streamHeight : displayHeight; }
     public static boolean isCapturing() { return capturing; }
+    public static String[] getStats() {
+        HostService self = instance;
+        if (self == null || self.rtcPtr == 0) return null;
+        try { return NativeBridge.nativeGetStats(self.rtcPtr); } catch (Exception e) { return null; }
+    }
     public static String accessCode() {
         HostService self = instance;
         return self == null || self.httpServer == null ? null : self.httpServer.accessCode();
@@ -90,8 +95,8 @@ public class HostService extends Service implements NativeBridge.Callback {
     }
 
     private static int[] scaledStreamSize(int w, int h) {
-        if (Math.max(w, h) > MAX_STREAM_DIM) {
-            float scale = (float) MAX_STREAM_DIM / Math.max(w, h);
+        if (Math.max(w, h) > maxStreamDim) {
+            float scale = (float) maxStreamDim / Math.max(w, h);
             w = Math.max(2, Math.round(w * scale) & ~1);
             h = Math.max(2, Math.round(h * scale) & ~1);
         }
@@ -139,7 +144,7 @@ public class HostService extends Service implements NativeBridge.Callback {
             rtcPtr = NativeBridge.nativeCreate(this);
             if (rtcPtr != 0) {
                 NativeBridge.nativeSetPreferredCodec(rtcPtr, ScreenEncoder.isHevcSupported() ? "H265" : "H264");
-                NativeBridge.nativeSetBitrateLimits(rtcPtr, 300_000, maxBitrateBps);
+                NativeBridge.nativeSetBitrateLimits(rtcPtr, 1_500_000, maxBitrateBps);
             }
         }
     }
@@ -155,7 +160,7 @@ public class HostService extends Service implements NativeBridge.Callback {
         streamWidth = dims[0];
         streamHeight = dims[1];
         ScreenEncoder e = new ScreenEncoder(sessionPtr, streamWidth, streamHeight, codecType);
-        e.setBitrate(maxBitrateBps);
+        e.setBitrate(Math.min(maxBitrateBps, 8_000_000));
         e.start(projection);
         encoder = e;
         capturing = true;
@@ -166,7 +171,7 @@ public class HostService extends Service implements NativeBridge.Callback {
             throw new IllegalStateException("Screen sharing is not started on the host");
         }
         updateDisplayMetrics();
-        int requestedBps = Math.max(1, Math.min(30, mbps)) * 1_000_000;
+        int requestedBps = Math.max(2, Math.min(30, mbps)) * 1_000_000;
         maxBitrateBps = requestedBps;
         lastBitrateBps = requestedBps;
         boolean wantH264 = codec != null && codec.equalsIgnoreCase("H264");
@@ -189,7 +194,7 @@ public class HostService extends Service implements NativeBridge.Callback {
             long newRtc = NativeBridge.nativeCreate(this);
             if (newRtc == 0) break;
             NativeBridge.nativeSetPreferredCodec(newRtc, pref);
-            NativeBridge.nativeSetBitrateLimits(newRtc, 300_000, requestedBps);
+            NativeBridge.nativeSetBitrateLimits(newRtc, 1_500_000, requestedBps);
             String candidateAnswer = NativeBridge.nativeHandleOffer(newRtc, sdp, ips);
             if (candidateAnswer == null) {
                 NativeBridge.nativeDestroy(newRtc);
@@ -231,30 +236,26 @@ public class HostService extends Service implements NativeBridge.Callback {
     }
 
     @Override public void onTargetBitrate(int bitrateBps) {
-        int clamped = Math.max(300_000, Math.min(maxBitrateBps, bitrateBps));
-        if (lastBitrateBps <= 0 || clamped < lastBitrateBps) {
-            // Congestion relief is urgent: apply downward changes immediately.
-            pendingUpBitrate = 0;
-            lastBitrateBps = clamped;
-            ScreenEncoder e = encoder;
-            if (e != null) e.setBitrate(clamped);
-            return;
-        }
-        // Upward changes require sustained evidence (TailVision actuator hysteresis).
-        long now = System.currentTimeMillis();
-        if (pendingUpBitrate == 0 || clamped > pendingUpBitrate) {
-            pendingUpBitrate = clamped;
-            pendingUpSinceMs = now;
-            return;
-        }
-        if (now - pendingUpSinceMs >= 250L && pendingUpBitrate - lastBitrateBps >= 100_000) {
-            int stepped = (pendingUpBitrate / 250_000) * 250_000;
-            if (stepped > lastBitrateBps) {
-                lastBitrateBps = stepped;
-                ScreenEncoder e = encoder;
-                if (e != null) e.setBitrate(stepped);
+        int clamped = Math.max(1_500_000, Math.min(maxBitrateBps, bitrateBps));
+        if (Math.abs(clamped - lastBitrateBps) < 150_000) return;
+        lastBitrateBps = clamped;
+        ScreenEncoder e = encoder;
+        if (e != null) e.setBitrate(clamped);
+    }
+
+    public static void applyResolutionMode() {
+        HostService self = instance;
+        if (self != null) {
+            synchronized (self) {
+                if (self.projection != null) {
+                    try {
+                        int preferred = self.encoder != null ? self.encoder.getCodecType() : (ScreenEncoder.isHevcSupported() ? ScreenEncoder.CODEC_H265 : ScreenEncoder.CODEC_H264);
+                        self.startEncoder(preferred);
+                    } catch (Exception e) {
+                        Log.e(TAG, "applyResolutionMode failed", e);
+                    }
+                }
             }
-            pendingUpBitrate = 0;
         }
     }
 
@@ -264,13 +265,12 @@ public class HostService extends Service implements NativeBridge.Callback {
     }
 
     private synchronized void applyStreamBitrateInternal(Integer mbpsNullable) {
-        int mbps = mbpsNullable == null ? 20 : Math.max(1, Math.min(30, mbpsNullable));
+        int mbps = mbpsNullable == null ? 12 : Math.max(2, Math.min(30, mbpsNullable));
         maxBitrateBps = mbps * 1_000_000;
         lastBitrateBps = maxBitrateBps;
-        pendingUpBitrate = 0;
         ScreenEncoder e = encoder;
         if (e != null) e.setBitrate(maxBitrateBps);
-        if (rtcPtr != 0) NativeBridge.nativeSetBitrateLimits(rtcPtr, 300_000, maxBitrateBps);
+        if (rtcPtr != 0) NativeBridge.nativeSetBitrateLimits(rtcPtr, 1_500_000, maxBitrateBps);
     }
 
     @Override public void onInputData(byte[] data) {

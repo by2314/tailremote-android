@@ -24,6 +24,9 @@ import java.util.List;
 public class MainActivity extends Activity {
     private TextView status;
     private Button toggleAuthBtn;
+    private Button toggleHdBtn;
+    private long lastFrames = -1;
+    private long lastStatsTime = 0;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private String lastCopyText = "";
     private final Runnable refreshTask = new Runnable() {
@@ -90,6 +93,19 @@ public class MainActivity extends Activity {
         toggleAuthBtn.setLayoutParams(authLp);
         root.addView(toggleAuthBtn);
 
+        toggleHdBtn = new Button(this);
+        toggleHdBtn.setOnClickListener(v -> {
+            boolean nextHd = !HostService.hdMode;
+            HostService.setHdMode(nextHd);
+            // Restart encoder with new resolution if currently sharing
+            HostService.applyResolutionMode();
+            renderStatus();
+        });
+        LinearLayout.LayoutParams hdLp = new LinearLayout.LayoutParams(-2, -2);
+        hdLp.setMargins(0, 20, 0, 0);
+        toggleHdBtn.setLayoutParams(hdLp);
+        root.addView(toggleHdBtn);
+
         Button a11y = new Button(this);
         a11y.setText("开启远程触控权限（无障碍）");
         a11y.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
@@ -145,6 +161,7 @@ public class MainActivity extends Activity {
         if (status == null) return;
         boolean auth = HostHttpServer.authEnabled;
         toggleAuthBtn.setText(auth ? "访问码保护：已开启（点击关闭）" : "访问码保护：已关闭（点击开启）");
+        toggleHdBtn.setText(HostService.hdMode ? "画质模式：高清 1080p（点击切到流畅 720p）" : "画质模式：流畅 720p（点击切到高清 1080p）");
 
         List<String> tsIps = HostHttpServer.tailscaleIps();
         List<String> lanIps = HostHttpServer.lanIps();
@@ -155,6 +172,26 @@ public class MainActivity extends Activity {
         sb.append('\n');
         if (HostService.isCapturing() && HostService.streamWidth() > 0) {
             sb.append("推流分辨率：").append(HostService.streamWidth()).append('x').append(HostService.streamHeight()).append('\n');
+        }
+        String[] st = HostService.getStats();
+        if (st != null && st.length >= 5) {
+            try {
+                int connected = Integer.parseInt(st[0]);
+                long frames = Long.parseLong(st[3]);
+                long now = System.currentTimeMillis();
+                double fps = 0;
+                if (lastFrames >= 0 && now > lastStatsTime && frames >= lastFrames) {
+                    fps = (frames - lastFrames) * 1000.0 / (now - lastStatsTime);
+                }
+                lastFrames = frames;
+                lastStatsTime = now;
+                String rtt = st[1];
+                double targetMbps = Long.parseLong(st[2]) / 1_000_000.0;
+                sb.append("实时链路：").append(connected != 0 ? "已连接" : "未连接")
+                  .append("  FPS: ").append(String.format(java.util.Locale.ROOT, "%.1f", fps))
+                  .append("  延迟: ").append(rtt).append("ms")
+                  .append("  码率: ").append(String.format(java.util.Locale.ROOT, "%.1f", targetMbps)).append("Mbps\n");
+            } catch (Exception ignored) {}
         }
 
         if (!tsIps.isEmpty()) {

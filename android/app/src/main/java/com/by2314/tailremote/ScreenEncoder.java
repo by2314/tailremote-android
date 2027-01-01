@@ -37,8 +37,6 @@ public class ScreenEncoder {
     private volatile int targetBitrateBps = 20_000_000;
     private volatile boolean keyframeRequested = false;
     private int appliedBitrateBps = 0;
-    private long lastFramePtsUs = 0;
-    private boolean motionReduced = false;
 
     public ScreenEncoder(long rtcPtr, int width, int height, int codecType) {
         this.rtcPtr = rtcPtr;
@@ -74,7 +72,7 @@ public class ScreenEncoder {
         String mime = codecType == CODEC_H265 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
         MediaFormat format = MediaFormat.createVideoFormat(mime, width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, 20_000_000);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
         format.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, 1.0f);
         format.setInteger(MediaFormat.KEY_CAPTURE_RATE, 60);
@@ -82,15 +80,16 @@ public class ScreenEncoder {
         try { format.setInteger("low-latency", 1); } catch (Exception ignored) {}
         try { format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0); } catch (Exception ignored) {}
         try { format.setInteger(MediaFormat.KEY_PRIORITY, 0); } catch (Exception ignored) {}
+        try { format.setInteger(MediaFormat.KEY_OPERATING_RATE, 60); } catch (Exception ignored) {}
 
         codec = MediaCodec.createEncoderByType(mime);
         try {
             MediaCodecInfo.CodecCapabilities caps = codec.getCodecInfo()
                     .getCapabilitiesForType(mime);
             if (caps.getEncoderCapabilities().isBitrateModeSupported(
-                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)) {
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)) {
                 format.setInteger(MediaFormat.KEY_BITRATE_MODE,
-                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
             }
         } catch (Exception ignored) {}
         codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT);
@@ -130,7 +129,6 @@ public class ScreenEncoder {
                     boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                     boolean config = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
                     long ptsNs = info.presentationTimeUs * 1000L;
-                    updateMotionBudget(info.presentationTimeUs, key, config);
                     // Return the output buffer to MediaCodec before sending over the network.
                     c.releaseOutputBuffer(index, false);
                     index = -1;
@@ -249,25 +247,10 @@ public class ScreenEncoder {
         if (bps > 0) targetBitrateBps = bps;
     }
 
-    private void updateMotionBudget(long ptsUs, boolean key, boolean config) {
-        if (config) return;
-        boolean motion = false;
-        if (!key && lastFramePtsUs > 0 && ptsUs > lastFramePtsUs) {
-            long deltaUs = ptsUs - lastFramePtsUs;
-            // Official tr_video_frame_rate cadence check: intervals <= 2/fps indicate sustained motion.
-            motion = deltaUs <= (2_000_000L / 60);
-        }
-        lastFramePtsUs = ptsUs;
-        motionReduced = motion;
-    }
-
     private void applyPendingControl() {
         MediaCodec c = codec;
         if (c == null || !running) return;
         int target = targetBitrateBps;
-        if (motionReduced && target > 1_200_000) {
-            target = (int) ((target * 4L) / 5L); // tr_video_motion_limit: 4/5 cap for non-key motion frames
-        }
         if (target > 0 && target != appliedBitrateBps) {
             try {
                 Bundle params = new Bundle();
