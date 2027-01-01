@@ -27,6 +27,8 @@ public class ScreenEncoder {
     private Thread drainThread;
     private byte[] csd0;
     private byte[] csd1;
+    private byte[] frameBuffer = new byte[256 * 1024];
+    private byte[] keyBuffer = new byte[256 * 1024 + 512];
     private final AtomicLong frameCount = new AtomicLong();
 
     public ScreenEncoder(long rtcPtr, int width, int height) {
@@ -40,12 +42,21 @@ public class ScreenEncoder {
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, 8_000_000);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
-        format.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, 0.5f);
+        format.setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, 1.0f);
         format.setInteger(MediaFormat.KEY_CAPTURE_RATE, 60);
         try { format.setInteger(MediaFormat.KEY_LATENCY, 0); } catch (Exception ignored) {}
         try { format.setInteger("low-latency", 1); } catch (Exception ignored) {}
 
         codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        try {
+            MediaCodecInfo.CodecCapabilities caps = codec.getCodecInfo()
+                    .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            if (caps.getEncoderCapabilities().isBitrateModeSupported(
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)) {
+                format.setInteger(MediaFormat.KEY_BITRATE_MODE,
+                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+            }
+        } catch (Exception ignored) {}
         codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT);
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         surface = codec.createInputSurface();
@@ -74,38 +85,50 @@ public class ScreenEncoder {
                 if (buf != null && info.size > 0) {
                     buf.position(info.offset);
                     buf.limit(info.offset + info.size);
-                    byte[] frame = new byte[info.size];
-                    buf.get(frame);
+                    if (frameBuffer.length < info.size) {
+                        frameBuffer = new byte[Math.max(info.size, frameBuffer.length * 2)];
+                    }
+                    buf.get(frameBuffer, 0, info.size);
                     boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
-                    if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                        byte[] payload = key ? withCsd(frame) : frame;
-                        NativeBridge.nativeSendVideoFrame(rtcPtr, payload, payload.length, key, info.presentationTimeUs * 1000L);
+                    boolean config = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+                    long ptsNs = info.presentationTimeUs * 1000L;
+                    // Return the output buffer to MediaCodec before sending over the network.
+                    codec.releaseOutputBuffer(index, false);
+                    index = -1;
+                    if (!config) {
+                        if (key && (csd0 != null || csd1 != null)) {
+                            int off = 0;
+                            off = writeAvcc(keyBuffer, off, csd0);
+                            off = writeAvcc(keyBuffer, off, csd1);
+                            if (keyBuffer.length < off + info.size) {
+                                keyBuffer = new byte[off + info.size];
+                                off = 0;
+                                off = writeAvcc(keyBuffer, off, csd0);
+                                off = writeAvcc(keyBuffer, off, csd1);
+                            }
+                            System.arraycopy(frameBuffer, 0, keyBuffer, off, info.size);
+                            NativeBridge.nativeSendVideoFrame(rtcPtr, keyBuffer, off + info.size, true, ptsNs);
+                        } else {
+                            NativeBridge.nativeSendVideoFrame(rtcPtr, frameBuffer, info.size, key, ptsNs);
+                        }
                         frameCount.incrementAndGet();
                     }
                 }
-                codec.releaseOutputBuffer(index, false);
+                if (index >= 0) codec.releaseOutputBuffer(index, false);
             } catch (Exception e) {
                 if (running) Log.e(TAG, "drain error", e);
             }
         }
     }
 
-    private byte[] withCsd(byte[] frame) {
-        if (csd0 == null && csd1 == null) return frame;
-        ByteArrayOutputStream out = new ByteArrayOutputStream(frame.length + 256);
-        writeAvcc(out, csd0);
-        writeAvcc(out, csd1);
-        out.write(frame, 0, frame.length);
-        return out.toByteArray();
-    }
-
-    private static void writeAvcc(ByteArrayOutputStream out, byte[] nal) {
-        if (nal == null || nal.length == 0) return;
-        out.write((nal.length >>> 24) & 0xff);
-        out.write((nal.length >>> 16) & 0xff);
-        out.write((nal.length >>> 8) & 0xff);
-        out.write(nal.length & 0xff);
-        out.write(nal, 0, nal.length);
+    private static int writeAvcc(byte[] out, int off, byte[] nal) {
+        if (nal == null || nal.length == 0) return off;
+        out[off] = (byte) ((nal.length >>> 24) & 0xff);
+        out[off + 1] = (byte) ((nal.length >>> 16) & 0xff);
+        out[off + 2] = (byte) ((nal.length >>> 8) & 0xff);
+        out[off + 3] = (byte) (nal.length & 0xff);
+        System.arraycopy(nal, 0, out, off + 4, nal.length);
+        return off + 4 + nal.length;
     }
 
     private static byte[] readCsd(ByteBuffer buffer) {
